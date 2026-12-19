@@ -465,3 +465,18 @@ app.on('window-all-closed', () => {
 app.on('before-quit', () => {
   terminateAllChildProcesses();
 });
+
+app.on('will-quit', () => {
+  terminateAllChildProcesses();
+});
+
+process.on('exit', () => {
+  terminateAllChildProcesses();
+});
+
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(signal, () => {
+    terminateAllChildProcesses();
+    app.quit();
+  });
+}
