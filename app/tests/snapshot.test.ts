@@ -40,4 +40,26 @@ describe('SnapshotManager backup & integrity', () => {
     fs.writeFileSync(manifestPath, modified, 'utf8');
     expect(() => mgr.getSnapshot(created.id)).toThrow(/integrity verification/i);
   });
+
+  it('returns an accurate health summary for empty and populated snapshot stores', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'opt-snap-health-'));
+    tempDirs.push(tmp);
+
+    const mgr = new SnapshotManager(tmp);
+    expect(mgr.getHealthSummary()).toEqual({
+      totalSnapshots: 0,
+      latestSnapshotId: undefined,
+      latestSnapshotAt: undefined,
+    });
+
+    const snap = mgr.createSnapshot({
+      reason: 'Baseline',
+      tweakIds: ['linux.fstrim_timer'],
+      artifacts: [],
+    });
+    const summary = mgr.getHealthSummary();
+    expect(summary.totalSnapshots).toBe(1);
+    expect(summary.latestSnapshotId).toBe(snap.id);
+    expect(summary.latestSnapshotAt).toBe(snap.createdAt);
+  });
 });

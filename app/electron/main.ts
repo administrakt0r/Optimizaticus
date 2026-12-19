@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { AuditLogger, getAppDataDir } from '../core/audit/auditLog';
+import { buildComplianceReport, formatComplianceReportMarkdown } from '../core/audit/complianceReport';
 import { SnapshotManager } from '../core/backup/snapshotManager';
 import {
   applySingleTweak,
@@ -407,6 +408,60 @@ function registerIpcHandlers(): void {
     const profile = PolicyProfileSchema.parse(rawProfile);
     const states = await inspectTweakStates();
     return planPolicyRemediation(profile, states);
+  });
+
+  registerSecureHandle('policy:exportComplianceReport', async (rawProfile: unknown) => {
+    const profile = rawProfile ? PolicyProfileSchema.parse(rawProfile) : null;
+    const states = await inspectTweakStates();
+    const effectiveProfile =
+      profile ??
+      buildPolicyProfile({
+        name: `Optimizaticus Baseline (${process.platform})`,
+        platform: process.platform === 'win32' ? 'win32' : 'linux',
+        states,
+        allowRiskyTweaks: false,
+      });
+
+    const appliedCount = states.filter((s) => s.applied).length;
+    const postureScore = Math.min(100, 65 + Math.round((appliedCount / Math.max(1, states.length)) * 35));
+    const report = buildComplianceReport({
+      profile: effectiveProfile,
+      states,
+      auditIntegrity: auditLogger.verifyIntegrity(),
+      snapshotHealth: snapshotManager.getHealthSummary(),
+      postureScore,
+    });
+
+    const pick = await dialog.showSaveDialog({
+      title: 'Export Compliance Report (Markdown or JSON)',
+      defaultPath: `optimizaticus-compliance-${process.platform}.md`,
+      filters: [
+        { name: 'Markdown Report', extensions: ['md'] },
+        { name: 'JSON Report', extensions: ['json'] },
+      ],
+    });
+    if (pick.canceled || !pick.filePath) {
+      return { saved: false, overallStatus: report.overallStatus };
+    }
+
+    const isJson = pick.filePath.toLowerCase().endsWith('.json');
+    const content = isJson ? JSON.stringify(report, null, 2) : formatComplianceReportMarkdown(report);
+    fs.writeFileSync(pick.filePath, content, { encoding: 'utf8', mode: 0o600 });
+
+    auditLogger.append({
+      action: 'policy.export_compliance_report',
+      target: pick.filePath,
+      risk: 'info',
+      status: 'success',
+      details: `Exported ${isJson ? 'JSON' : 'Markdown'} compliance report (status=${report.overallStatus}, compliance=${report.drift.compliancePercent}%)`,
+    });
+
+    return {
+      saved: true,
+      path: pick.filePath,
+      format: isJson ? 'json' : 'markdown',
+      overallStatus: report.overallStatus,
+    };
   });
 
   registerSecureHandle('updates:check', async (rawInput: unknown) => {

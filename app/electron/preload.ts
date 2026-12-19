@@ -64,6 +64,10 @@ const api = {
   checkDrift: (profile: PolicyProfile): Promise<DriftReportItem[]> => ipcRenderer.invoke('policy:checkDrift', profile),
   planPolicyRemediation: (profile: PolicyProfile): Promise<RemediationCandidate[]> =>
     ipcRenderer.invoke('policy:planRemediation', profile),
+  exportComplianceReport: (
+    profile?: PolicyProfile,
+  ): Promise<{ saved: boolean; path?: string; format?: 'json' | 'markdown'; overallStatus: 'compliant' | 'attention_required' | 'critical' }> =>
+    ipcRenderer.invoke('policy:exportComplianceReport', profile),
 
   checkUpdates: (manifestUrl: string): Promise<UpdateCheckResult> => ipcRenderer.invoke('updates:check', { manifestUrl }),
   purgeSelf: (deleteBackups: boolean): Promise<{ ok: boolean; message: string }> =>

@@ -97,4 +97,18 @@ export class SnapshotManager {
     fs.rmSync(snapDir, { recursive: true, force: true });
     return true;
   }
+
+  /**
+   * Returns a lightweight summary of available snapshots for compliance reporting
+   * without reading or verifying full artifact payloads.
+   */
+  getHealthSummary(): { totalSnapshots: number; latestSnapshotId?: string; latestSnapshotAt?: string } {
+    const snapshots = this.listSnapshots();
+    const latest = snapshots[0];
+    return {
+      totalSnapshots: snapshots.length,
+      latestSnapshotId: latest?.id,
+      latestSnapshotAt: latest?.createdAt,
+    };
+  }
 }
