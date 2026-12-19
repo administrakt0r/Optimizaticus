@@ -118,6 +118,9 @@ function safeSpawnWithInput(
       }
     });
 
+    child.stdin.on('error', () => {
+      // Ignore EPIPE when the child exits before consuming all stdin.
+    });
     child.stdin.write(input, 'utf8');
     child.stdin.end();
   });
@@ -143,6 +146,8 @@ export function safeSpawnStream(
 
     let stdout = '';
     let stderr = '';
+    let stdoutBuf = '';
+    let stderrBuf = '';
     let settled = false;
 
     const timer = setTimeout(() => {
@@ -156,10 +161,22 @@ export function safeSpawnStream(
 
     const handleChunk = (chunk: Buffer, isErr: boolean) => {
       const text = chunk.toString('utf8');
-      if (isErr) stderr += text;
-      else stdout += text;
-      for (const line of text.split(/\r?\n/)) {
-        if (line.trim()) onLine(line);
+      if (isErr) {
+        stderr += text;
+        stderrBuf += text;
+        const lines = stderrBuf.split(/\r?\n/);
+        stderrBuf = lines.pop() ?? '';
+        for (const line of lines) {
+          if (line.trim()) onLine(line);
+        }
+      } else {
+        stdout += text;
+        stdoutBuf += text;
+        const lines = stdoutBuf.split(/\r?\n/);
+        stdoutBuf = lines.pop() ?? '';
+        for (const line of lines) {
+          if (line.trim()) onLine(line);
+        }
       }
     };
 
@@ -175,6 +192,8 @@ export function safeSpawnStream(
     });
     child.on('close', (code) => {
       if (!settled) {
+        if (stdoutBuf.trim()) onLine(stdoutBuf);
+        if (stderrBuf.trim()) onLine(stderrBuf);
         settled = true;
         clearTimeout(timer);
         activeChildren.delete(child);
