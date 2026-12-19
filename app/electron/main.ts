@@ -12,15 +12,15 @@ import {
 } from '../core/catalog/executor';
 import { PRESET_DEFINITIONS } from '../core/catalog/presets';
 import { TWEAK_CATALOG } from '../core/catalog/tweaksCatalog';
+import { validateSafeDeletionPath } from '../core/exec/pathGuard';
 import { safeExecFile, terminateAllChildProcesses } from '../core/exec/safeExec';
+import { buildPolicyProfile, evaluatePolicyDrift, planPolicyRemediation } from '../core/policy/policyEngine';
 import type { PlatformAdapter } from '../core/platforms/adapter';
 import { LinuxAdapter } from '../core/platforms/linuxAdapter';
 import { Win32Adapter } from '../core/platforms/win32Adapter';
 import type {
   CleanupTarget,
-  DriftReportItem,
   LeftoverItem,
-  PolicyProfile,
   SoftwareItem,
   StartupItem,
 } from '../core/types';
@@ -348,7 +348,19 @@ function registerIpcHandlers(): void {
 
     for (const art of snap.artifacts) {
       if (art.kind === 'startup_file' && art.targetPath && art.previousValue && process.platform === 'linux') {
-        fs.writeFileSync(art.targetPath, art.previousValue, 'utf8');
+        const pathCheck = validateSafeDeletionPath(art.targetPath, 'linux');
+        if (!pathCheck.allowed || !pathCheck.canonicalPath) {
+          auditLogger.append({
+            action: 'snapshot.restore',
+            target: art.targetPath,
+            risk: 'risky',
+            snapshotId: id,
+            status: 'blocked',
+            details: `Blocked unsafe restore path: ${pathCheck.reason ?? 'validation failed'}`,
+          });
+          return { ok: false, message: `Refused unsafe restore target path: ${pathCheck.reason ?? 'blocked'}` };
+        }
+        fs.writeFileSync(pathCheck.canonicalPath, art.previousValue, 'utf8');
       }
     }
     snapshotManager.markRestored(id);
@@ -368,16 +380,12 @@ function registerIpcHandlers(): void {
 
   registerSecureHandle('policy:export', async () => {
     const states = await inspectTweakStates();
-    const profile: PolicyProfile = {
-      schemaVersion: 1,
+    const profile = buildPolicyProfile({
       name: `Optimizaticus Baseline (${process.platform})`,
-      exportedAt: new Date().toISOString(),
       platform: process.platform === 'win32' ? 'win32' : 'linux',
-      enabledTweakIds: states.filter((s) => s.applied).map((s) => s.id),
-      disabledStartupNames: [],
-      disabledServiceNames: [],
+      states,
       allowRiskyTweaks: false,
-    };
+    });
 
     const pick = await dialog.showSaveDialog({
       title: 'Export Enterprise Compliance Policy JSON',
@@ -392,17 +400,13 @@ function registerIpcHandlers(): void {
   registerSecureHandle('policy:checkDrift', async (rawProfile: unknown) => {
     const profile = PolicyProfileSchema.parse(rawProfile);
     const states = await inspectTweakStates();
-    const drift: DriftReportItem[] = states.map((s) => {
-      const expected = profile.enabledTweakIds.includes(s.id);
-      return {
-        tweakId: s.id,
-        title: s.title,
-        expectedApplied: expected,
-        actualApplied: s.applied,
-        status: !s.supported ? 'unsupported' : expected === s.applied ? 'compliant' : 'drift',
-      };
-    });
-    return drift;
+    return evaluatePolicyDrift(profile, states).items;
+  });
+
+  registerSecureHandle('policy:planRemediation', async (rawProfile: unknown) => {
+    const profile = PolicyProfileSchema.parse(rawProfile);
+    const states = await inspectTweakStates();
+    return planPolicyRemediation(profile, states);
   });
 
   registerSecureHandle('updates:check', async (rawInput: unknown) => {
@@ -437,11 +441,9 @@ function registerIpcHandlers(): void {
           timeoutMs: 15_000,
         });
       } else {
-        void safeExecFile(
-          'powershell.exe',
-          ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptPath, opts.deleteBackups ? '-WipeBackups' : ''],
-          { timeoutMs: 15_000 },
-        );
+        const psArgs = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', scriptPath];
+        if (opts.deleteBackups) psArgs.push('-WipeBackups');
+        void safeExecFile('powershell.exe', psArgs, { timeoutMs: 15_000 });
       }
     }
     setTimeout(() => app.quit(), 400);

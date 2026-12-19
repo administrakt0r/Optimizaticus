@@ -16,6 +16,7 @@ import type {
   UpdateCheckResult,
 } from '../core/types';
 import type { PresetDefinition } from '../core/catalog/presets';
+import type { RemediationCandidate } from '../core/policy/policyEngine';
 
 const api = {
   getTelemetry: (): Promise<SystemTelemetry> => ipcRenderer.invoke('system:telemetry'),
@@ -61,6 +62,8 @@ const api = {
     ipcRenderer.invoke('audit:verify'),
   exportPolicy: (): Promise<{ saved: boolean; path?: string }> => ipcRenderer.invoke('policy:export'),
   checkDrift: (profile: PolicyProfile): Promise<DriftReportItem[]> => ipcRenderer.invoke('policy:checkDrift', profile),
+  planPolicyRemediation: (profile: PolicyProfile): Promise<RemediationCandidate[]> =>
+    ipcRenderer.invoke('policy:planRemediation', profile),
 
   checkUpdates: (manifestUrl: string): Promise<UpdateCheckResult> => ipcRenderer.invoke('updates:check', { manifestUrl }),
   purgeSelf: (deleteBackups: boolean): Promise<{ ok: boolean; message: string }> =>
