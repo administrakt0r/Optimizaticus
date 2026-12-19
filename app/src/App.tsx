@@ -1,0 +1,230 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Activity,
+  ArchiveRestore,
+  FileCheck2,
+  HardDriveDownload,
+  Power,
+  Settings,
+  SlidersHorizontal,
+  Trash2,
+} from 'lucide-react';
+import type {
+  AuditEntry,
+  CleanupTarget,
+  ExecutionProgressEvent,
+  ServiceItem,
+  SnapshotRecord,
+  SoftwareItem,
+  StartupItem,
+  SystemTelemetry,
+  TweakState,
+} from '@core/types';
+import type { PresetDefinition } from '@core/catalog/presets';
+import { OverviewView } from './views/OverviewView';
+import { TweaksView } from './views/TweaksView';
+import { UninstallerView } from './views/UninstallerView';
+import { StartupServicesView } from './views/StartupServicesView';
+import { RepairCleanerView } from './views/RepairCleanerView';
+import { AuditComplianceView, BackupsView } from './views/BackupsAuditView';
+import { UpdatesSettingsView } from './views/UpdatesSettingsView';
+
+type TabId = 'overview' | 'tweaks' | 'uninstaller' | 'startup' | 'repair' | 'backups' | 'audit' | 'settings';
+
+export const App: React.FC = () => {
+  const [tab, setTab] = useState<TabId>('overview');
+  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+  const [toast, setToast] = useState<string | null>(null);
+  const [progress, setProgress] = useState<ExecutionProgressEvent | null>(null);
+
+  const [telemetry, setTelemetry] = useState<SystemTelemetry | null>(null);
+  const [tweaks, setTweaks] = useState<TweakState[]>([]);
+  const [presets, setPresets] = useState<PresetDefinition[]>([]);
+  const [software, setSoftware] = useState<SoftwareItem[]>([]);
+  const [softwareLoading, setSoftwareLoading] = useState(false);
+  const [startupItems, setStartupItems] = useState<StartupItem[]>([]);
+  const [services, setServices] = useState<ServiceItem[]>([]);
+  const [cleanupTargets, setCleanupTargets] = useState<CleanupTarget[]>([]);
+  const [snapshots, setSnapshots] = useState<SnapshotRecord[]>([]);
+  const [auditEntries, setAuditEntries] = useState<AuditEntry[]>([]);
+
+  const notify = useCallback((msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast((prev) => (prev === msg ? null : prev)), 5000);
+  }, []);
+
+  const loadOverview = useCallback(async () => {
+    const [tel, tw, pr] = await Promise.all([
+      window.optimizaticus.getTelemetry(),
+      window.optimizaticus.listTweaks(),
+      window.optimizaticus.listPresets(),
+    ]);
+    setTelemetry(tel);
+    setTweaks(tw);
+    setPresets(pr);
+  }, []);
+
+  const loadSoftware = useCallback(async () => {
+    setSoftwareLoading(true);
+    try {
+      setSoftware(await window.optimizaticus.listSoftware());
+    } finally {
+      setSoftwareLoading(false);
+    }
+  }, []);
+
+  const loadStartupAndServices = useCallback(async () => {
+    const [st, sv] = await Promise.all([
+      window.optimizaticus.listStartup(),
+      window.optimizaticus.listServices(),
+    ]);
+    setStartupItems(st);
+    setServices(sv);
+  }, []);
+
+  const loadCleanup = useCallback(async () => {
+    setCleanupTargets(await window.optimizaticus.scanCleanup());
+  }, []);
+
+  const loadSnapshots = useCallback(async () => {
+    setSnapshots(await window.optimizaticus.listSnapshots());
+  }, []);
+
+  const loadAudit = useCallback(async () => {
+    setAuditEntries(await window.optimizaticus.listAudit());
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+  }, [theme]);
+
+  useEffect(() => {
+    void loadOverview();
+    const unsub = window.optimizaticus.onProgress((evt) => {
+      setProgress(evt);
+      if (evt.stage === 'completed' || evt.stage === 'failed') {
+        setTimeout(() => setProgress(null), 3000);
+      }
+    });
+    return unsub;
+  }, [loadOverview]);
+
+  // Low-resource visibility-aware telemetry: only polls when Overview is active and window visible
+  useEffect(() => {
+    if (tab !== 'overview') return;
+    const timer = setInterval(() => {
+      if (!document.hidden) {
+        void window.optimizaticus.getTelemetry().then(setTelemetry);
+      }
+    }, 8000);
+    return () => clearInterval(timer);
+  }, [tab]);
+
+  // On-demand tab data loading (never scans everything on startup)
+  useEffect(() => {
+    if (tab === 'uninstaller' && software.length === 0) void loadSoftware();
+    if (tab === 'startup' && startupItems.length === 0) void loadStartupAndServices();
+    if (tab === 'repair' && cleanupTargets.length === 0) void loadCleanup();
+    if (tab === 'backups') void loadSnapshots();
+    if (tab === 'audit') void loadAudit();
+  }, [tab, software.length, startupItems.length, cleanupTargets.length, loadSoftware, loadStartupAndServices, loadCleanup, loadSnapshots, loadAudit]);
+
+  const navItems: Array<{ id: TabId; label: string; icon: React.ReactNode }> = [
+    { id: 'overview', label: 'Overview & Health', icon: <Activity size={16} /> },
+    { id: 'tweaks', label: 'System Tweaks', icon: <SlidersHorizontal size={16} /> },
+    { id: 'uninstaller', label: 'Bulk Uninstaller', icon: <Trash2 size={16} /> },
+    { id: 'startup', label: 'Startup & Services', icon: <Power size={16} /> },
+    { id: 'repair', label: 'Repair & Cleaner', icon: <HardDriveDownload size={16} /> },
+    { id: 'backups', label: 'Backups & Rollback', icon: <ArchiveRestore size={16} /> },
+    { id: 'audit', label: 'Audit & Compliance', icon: <FileCheck2 size={16} /> },
+    { id: 'settings', label: 'Updates & Settings', icon: <Settings size={16} /> },
+  ];
+
+  return (
+    <div className="app-shell">
+      <aside className="sidebar">
+        <div className="brand-header">
+          <div className="brand-mark">OP</div>
+          <div>
+            <div className="brand-title">Optimizaticus</div>
+            <div className="brand-sub">Enterprise Optimizer v1.0</div>
+          </div>
+        </div>
+
+        {navItems.map((item) => (
+          <button
+            key={item.id}
+            className={`nav-btn ${tab === item.id ? 'active' : ''}`}
+            onClick={() => setTab(item.id)}
+          >
+            {item.icon}
+            <span>{item.label}</span>
+          </button>
+        ))}
+
+        <div className="sidebar-footer">
+          <div className="stat-sub">
+            OS: <strong>{telemetry?.platform === 'win32' ? 'Windows' : 'Linux'}</strong>
+          </div>
+          <div className="stat-sub">
+            Mode: <strong>{telemetry?.isAdmin ? 'Admin' : 'Standard User'}</strong>
+          </div>
+        </div>
+      </aside>
+
+      <main className="main-area">
+        <header className="topbar">
+          <div className="mono" style={{ color: 'var(--text-secondary)' }}>
+            {progress ? `${progress.message} (${progress.progress}%)` : 'Ready · Zero background daemon'}
+          </div>
+          {toast && (
+            <div className="badge badge-safe" style={{ textTransform: 'none', fontFamily: 'var(--sans)' }}>
+              {toast}
+            </div>
+          )}
+        </header>
+
+        <div className="content-scroll">
+          {tab === 'overview' && (
+            <OverviewView telemetry={telemetry} onNavigate={(t) => setTab(t as TabId)} />
+          )}
+          {tab === 'tweaks' && (
+            <TweaksView tweaks={tweaks} presets={presets} onRefresh={loadOverview} onApplied={notify} />
+          )}
+          {tab === 'uninstaller' && (
+            <UninstallerView software={software} loading={softwareLoading} onRefresh={loadSoftware} onNotify={notify} />
+          )}
+          {tab === 'startup' && (
+            <StartupServicesView
+              startupItems={startupItems}
+              services={services}
+              onRefresh={loadStartupAndServices}
+              onNotify={notify}
+            />
+          )}
+          {tab === 'repair' && (
+            <RepairCleanerView
+              platform={telemetry?.platform ?? 'linux'}
+              targets={cleanupTargets}
+              onRefresh={loadCleanup}
+              onNotify={notify}
+            />
+          )}
+          {tab === 'backups' && (
+            <BackupsView snapshots={snapshots} onRefresh={loadSnapshots} onNotify={notify} />
+          )}
+          {tab === 'audit' && (
+            <AuditComplianceView entries={auditEntries} onRefresh={loadAudit} onNotify={notify} />
+          )}
+          {tab === 'settings' && (
+            <UpdatesSettingsView
+              theme={theme}
+              onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+              onNotify={notify}
+            />
+          )}
+        </div>
+      </main>
+    </div>
+  );
+};

@@ -1,0 +1,67 @@
+{
+  "name": "optimizaticus",
+  "version": "1.0.0",
+  "description": "Enterprise Cross-Platform PC & Laptop Optimizer, Bulk Uninstaller, and System Maintenance Console",
+  "private": true,
+  "main": "dist-electron/electron/main.js",
+  "author": "Optimizaticus Team",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite",
+    "build:renderer": "vite build",
+    "build:electron": "tsc -p tsconfig.electron.json",
+    "build": "npm run build:renderer && npm run build:electron",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.electron.json --noEmit",
+    "test": "vitest run",
+    "start": "npm run build && electron .",
+    "build:launchers": "node scripts/build-launchers.mjs",
+    "package:win": "npm run build && electron-builder --win portable nsis",
+    "package:linux": "npm run build && electron-builder --linux AppImage deb"
+  },
+  "dependencies": {
+    "lucide-react": "^0.475.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.0",
+    "@types/react": "^19.0.8",
+    "@types/react-dom": "^19.0.3",
+    "@vitejs/plugin-react": "^4.3.4",
+    "electron": "^34.2.0",
+    "electron-builder": "^25.1.8",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0",
+    "vitest": "^3.0.5"
+  },
+  "build": {
+    "appId": "com.optimizaticus.app",
+    "productName": "Optimizaticus",
+    "directories": {
+      "output": "dist-packages",
+      "buildResources": "assets"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "assets/**/*",
+      "scripts/purge-*.sh",
+      "scripts/purge-*.ps1"
+    ],
+    "linux": {
+      "target": ["AppImage", "deb"],
+      "category": "System",
+      "icon": "assets/icon.png"
+    },
+    "win": {
+      "target": ["portable", "nsis"],
+      "requestedExecutionLevel": "asInvoker"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "deleteAppDataOnUninstall": true
+    }
+  }
+}

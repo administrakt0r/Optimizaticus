@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="${SCRIPT_DIR}"
+APP_DIR="${ROOT_DIR}/app"
+
+# Optional --install-menu flag registers Optimizaticus in the user's desktop Applications menu
+if [[ "${1:-}" == "--install-menu" ]]; then
+  mkdir -p "${HOME}/.local/share/applications"
+  sed "s|__OPTIMIZATICUS_ROOT__|${ROOT_DIR}|g" "${ROOT_DIR}/launchLinux.desktop" > "${HOME}/.local/share/applications/optimizaticus.desktop"
+  chmod +x "${HOME}/.local/share/applications/optimizaticus.desktop"
+  echo "Installed Optimizaticus to Applications Menu."
+  exit 0
+fi
+
+# Zero-friction bootstrap: install deps and build if missing on a fresh Linux PC
+if [[ ! -x "${APP_DIR}/node_modules/.bin/electron" ]] || [[ ! -f "${APP_DIR}/dist/index.html" ]] || [[ ! -f "${APP_DIR}/dist-electron/electron/main.js" ]]; then
+  if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
+    if command -v zenity >/dev/null 2>&1; then
+      zenity --error --title="Optimizaticus" --text="Node.js and npm are required on first launch from source.\nInstall nodejs & npm or use the packaged AppImage/.deb installer."
+    else
+      echo "ERROR: Node.js and npm are required on first launch from source." >&2
+    fi
+    exit 1
+  fi
+
+  echo "[Optimizaticus] First-run setup: installing local dependencies and building..."
+  (
+    cd "$APP_DIR"
+    npm install --no-audit --no-fund
+    npm run build
+  )
+fi
+
+cd "$APP_DIR"
+exec "${APP_DIR}/node_modules/.bin/electron" "${APP_DIR}/dist-electron/electron/main.js" "$@"
