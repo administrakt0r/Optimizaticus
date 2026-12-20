@@ -41,7 +41,14 @@ export async function scanLeftoversForApp(appName: string): Promise<LeftoverItem
     for (const entry of entries) {
       if (entry.isSymbolicLink()) continue;
       const lower = entry.name.toLowerCase();
-      if (lower === sanitized || lower.startsWith(`${sanitized}-`) || lower.includes(sanitized)) {
+      const matches =
+        sanitized.length < 4
+          ? lower === sanitized ||
+            lower.startsWith(`${sanitized}-`) ||
+            lower.startsWith(`${sanitized}_`) ||
+            lower.startsWith(`${sanitized}.`)
+          : lower === sanitized || lower.startsWith(`${sanitized}-`) || lower.includes(sanitized);
+      if (matches) {
         const fullPath = path.join(root, entry.name);
         const check = validateSafeDeletionPath(fullPath);
         if (!check.allowed || !check.canonicalPath) continue;
@@ -94,6 +101,10 @@ export function deleteVerifiedLeftovers(items: LeftoverItem[]): {
 
   for (const item of items) {
     if (item.kind === 'config_residue' || item.kind === 'registry_key') {
+      continue;
+    }
+    if (!item.safeToDelete) {
+      errors.push(`Blocked ${item.path}: marked unsafe to delete.`);
       continue;
     }
     const check = validateSafeDeletionPath(item.path);
