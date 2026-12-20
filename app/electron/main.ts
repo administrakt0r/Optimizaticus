@@ -326,7 +326,10 @@ function registerIpcHandlers(): void {
       return { ok: res.ok, output: res.stdout || res.stderr || 'No broken dpkg packages detected.' };
     }
     if (op === 'linux_fstrim' && process.platform === 'linux') {
-      const res = await safeExecFile('pkexec', ['fstrim', '-av'], { timeoutMs: 60_000 });
+      const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
+      const res = await safeExecFile(isRoot ? 'fstrim' : 'pkexec', isRoot ? ['-av'] : ['fstrim', '-av'], {
+        timeoutMs: 60_000,
+      });
       return { ok: res.ok, output: res.stdout || res.stderr };
     }
     if (op === 'win_sfc' && process.platform === 'win32') {
@@ -394,7 +397,14 @@ function registerIpcHandlers(): void {
       filters: [{ name: 'JSON Policy', extensions: ['json'] }],
     });
     if (pick.canceled || !pick.filePath) return { saved: false };
-    fs.writeFileSync(pick.filePath, JSON.stringify(profile, null, 2), 'utf8');
+    fs.writeFileSync(pick.filePath, JSON.stringify(profile, null, 2), { encoding: 'utf8', mode: 0o600 });
+    auditLogger.append({
+      action: 'policy.export',
+      target: pick.filePath,
+      risk: 'info',
+      status: 'success',
+      details: `Exported policy profile "${profile.name}" (${profile.enabledTweakIds.length} enabled tweak(s))`,
+    });
     return { saved: true, path: pick.filePath };
   });
 
