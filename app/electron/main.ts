@@ -27,6 +27,9 @@ import {
   snoozeCleaningReminder,
 } from '../core/maintenance/scheduler';
 import {
+  auditNetworkExposure,
+} from '../core/security/networkAudit';
+import {
   listAndInspectProcesses,
   terminateProcessByPid,
 } from '../core/security/processInspector';
@@ -571,6 +574,7 @@ function registerIpcHandlers(): void {
 
   // --- Process Security Inspector ---
   registerSecureHandle('processes:list', () => listAndInspectProcesses(adapter.platform));
+  registerSecureHandle('network:audit', () => auditNetworkExposure(adapter.platform));
   registerSecureHandle('processes:kill', async (rawInput: unknown) => {
     const input = KillProcessSchema.parse(rawInput);
     const res = await terminateProcessByPid(input.pid, input.force ?? false, adapter.platform);

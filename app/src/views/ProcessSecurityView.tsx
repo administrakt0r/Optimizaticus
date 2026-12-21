@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { RefreshCw, ShieldAlert, Skull } from 'lucide-react';
+import type { NetworkAuditReport } from '@core/security/networkAudit';
 import type { ProcessInspectionItem } from '@core/security/processInspector';
 import { RiskBadge } from '../components/SharedComponents';
 
 export const ProcessSecurityView: React.FC<{ onNotify: (msg: string) => void }> = ({ onNotify }) => {
   const [processes, setProcesses] = useState<ProcessInspectionItem[]>([]);
+  const [networkReport, setNetworkReport] = useState<NetworkAuditReport | null>(null);
   const [loading, setLoading] = useState(false);
   const [filter, setFilter] = useState<'all' | 'flagged' | 'risky'>('flagged');
   const [query, setQuery] = useState('');
@@ -12,8 +14,12 @@ export const ProcessSecurityView: React.FC<{ onNotify: (msg: string) => void }> 
   const scan = async () => {
     setLoading(true);
     try {
-      const rows = await window.optimizaticus.listProcesses();
+      const [rows, net] = await Promise.all([
+        window.optimizaticus.listProcesses(),
+        window.optimizaticus.auditNetwork(),
+      ]);
       setProcesses(rows);
+      setNetworkReport(net);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Failed to inspect processes.');
     } finally {
@@ -170,6 +176,44 @@ export const ProcessSecurityView: React.FC<{ onNotify: (msg: string) => void }> 
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+      {networkReport && (
+        <div style={{ marginTop: 24 }}>
+          <h2 style={{ fontSize: 16, marginBottom: 8 }}>
+            Network Port & Exposure Audit ({networkReport.totalListening} listening, Exposure Score {networkReport.exposureScore}/100)
+          </h2>
+          {networkReport.ports.length === 0 ? (
+            <div className="card" style={{ color: 'var(--text-secondary)' }}>
+              No listening ports detected (or required OS tool unavailable).
+            </div>
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Risk</th>
+                    <th>Endpoint</th>
+                    <th>Process</th>
+                    <th>Finding & Remediation</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {networkReport.ports.slice(0, 60).map((port, idx) => (
+                    <tr key={`${port.protocol}-${port.localAddress}-${port.port}-${idx}`}>
+                      <td><RiskBadge risk={port.risk} /></td>
+                      <td className="mono">{port.protocol.toUpperCase()} {port.localAddress}:{port.port}</td>
+                      <td className="mono">{port.processName ? `${port.processName} (${port.pid ?? '?'})` : port.pid ? `PID ${port.pid}` : '—'}</td>
+                      <td style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                        <div>{port.reason}</div>
+                        <div style={{ color: 'var(--text-muted)' }}>{port.remediation}</div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
     </div>

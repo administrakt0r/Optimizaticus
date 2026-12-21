@@ -23,6 +23,7 @@ import type { HealthCheckReport } from '../core/health/healthCheck';
 import type { MaintenanceSchedule, MaintenanceStatus } from '../core/maintenance/scheduler';
 import type { RemediationCandidate } from '../core/policy/policyEngine';
 import type { ShutdownStatus } from '../core/power/shutdownTimer';
+import type { NetworkAuditReport } from '../core/security/networkAudit';
 import type { ProcessInspectionItem } from '../core/security/processInspector';
 import type { DriverItem, DriverScanResult } from '../core/updates/driverUpdater';
 import type { SoftwareUpdateItem, SoftwareUpdateScanResult } from '../core/updates/softwareUpdater';
@@ -89,6 +90,7 @@ const api = {
   checkUpdates: (manifestUrl: string): Promise<UpdateCheckResult> => ipcRenderer.invoke('updates:check', { manifestUrl }),
 
   listProcesses: (): Promise<ProcessInspectionItem[]> => ipcRenderer.invoke('processes:list'),
+  auditNetwork: (): Promise<NetworkAuditReport> => ipcRenderer.invoke('network:audit'),
   killProcess: (pid: number, force?: boolean): Promise<{ ok: boolean; message: string }> =>
     ipcRenderer.invoke('processes:kill', { pid, force }),
 

@@ -76,10 +76,17 @@ export class AuditLogger {
     const prevHash = last ? last.entryHash : GENESIS_HASH;
     const platform: PlatformId = process.platform === 'win32' ? 'win32' : 'linux';
 
+    let username = 'unknown';
+    try {
+      username = os.userInfo().username;
+    } catch {
+      username = process.env.USER || process.env.USERNAME || 'unknown';
+    }
+
     const base: Omit<AuditEntry, 'entryHash'> = {
       seq,
       timestamp: new Date().toISOString(),
-      user: os.userInfo().username,
+      user: username,
       platform,
       action: params.action,
       target: params.target,
