@@ -4,9 +4,11 @@ import {
   ArchiveRestore,
   FileCheck2,
   HardDriveDownload,
+  Moon,
   Power,
   Settings,
   SlidersHorizontal,
+  Sun,
   Trash2,
 } from 'lucide-react';
 import type {
@@ -33,7 +35,14 @@ type TabId = 'overview' | 'tweaks' | 'uninstaller' | 'startup' | 'repair' | 'bac
 
 export const App: React.FC = () => {
   const [tab, setTab] = useState<TabId>('overview');
-  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    try {
+      const saved = localStorage.getItem('optimizaticus-theme');
+      return saved === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
   const [toast, setToast] = useState<string | null>(null);
   const [progress, setProgress] = useState<ExecutionProgressEvent | null>(null);
 
@@ -96,6 +105,11 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
+    try {
+      localStorage.setItem('optimizaticus-theme', theme);
+    } catch {
+      // ignore storage errors
+    }
   }, [theme]);
 
   useEffect(() => {
@@ -177,16 +191,32 @@ export const App: React.FC = () => {
           <div className="mono" style={{ color: 'var(--text-secondary)' }}>
             {progress ? `${progress.message} (${progress.progress}%)` : 'Ready · Zero background daemon'}
           </div>
-          {toast && (
-            <div className="badge badge-safe" style={{ textTransform: 'none', fontFamily: 'var(--sans)' }}>
-              {toast}
-            </div>
-          )}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            {toast && (
+              <div className="badge badge-safe" style={{ textTransform: 'none', fontFamily: 'var(--sans)' }}>
+                {toast}
+              </div>
+            )}
+            <button
+              className="btn"
+              onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+              title={theme === 'dark' ? 'Switch to Light mode' : 'Switch to Dark mode'}
+              aria-label="Toggle color theme"
+            >
+              {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
+              <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
+            </button>
+          </div>
         </header>
 
         <div className="content-scroll">
           {tab === 'overview' && (
-            <OverviewView telemetry={telemetry} onNavigate={(t) => setTab(t as TabId)} />
+            <OverviewView
+              telemetry={telemetry}
+              onNavigate={(t) => setTab(t as TabId)}
+              onRefreshOverview={loadOverview}
+              onNotify={notify}
+            />
           )}
           {tab === 'tweaks' && (
             <TweaksView tweaks={tweaks} presets={presets} onRefresh={loadOverview} onApplied={notify} />

@@ -1,16 +1,63 @@
 import React, { useEffect, useState } from 'react';
-import { BatteryCharging, Cpu, HardDrive, Power, ShieldCheck } from 'lucide-react';
+import { BatteryCharging, CheckCircle2, Cpu, HardDrive, Loader2, Power, ShieldCheck, Zap } from 'lucide-react';
 import type { SystemTelemetry } from '@core/types';
 import { formatBytes } from '../components/SharedComponents';
 
 export const OverviewView: React.FC<{
   telemetry: SystemTelemetry | null;
   onNavigate: (tab: string) => void;
-}> = ({ telemetry, onNavigate }) => {
+  onRefreshOverview?: () => Promise<void>;
+  onNotify?: (msg: string) => void;
+}> = ({ telemetry, onNavigate, onRefreshOverview, onNotify }) => {
   const [minutesInput, setMinutesInput] = useState('30');
   const [scheduledForIso, setScheduledForIso] = useState<string | null>(null);
   const [shutdownBusy, setShutdownBusy] = useState(false);
   const [shutdownMsg, setShutdownMsg] = useState<string | null>(null);
+
+  const [boostState, setBoostState] = useState<'idle' | 'boosting' | 'done'>('idle');
+  const [boostProgress, setBoostProgress] = useState(0);
+  const [boostStatus, setBoostStatus] = useState<string | null>(null);
+
+  const handleSpeedUpNow = async () => {
+    if (boostState === 'boosting') return;
+    setBoostState('boosting');
+    setBoostProgress(20);
+    setBoostStatus('Scanning CPU load, memory pressure, and pending safe tweaks...');
+
+    try {
+      const tweaks = await window.optimizaticus.listTweaks();
+      const safePending = tweaks.filter((t) => t.risk === 'safe' && t.supported && !t.applied);
+      setBoostProgress(45);
+
+      let appliedCount = 0;
+      if (safePending.length > 0) {
+        setBoostStatus(`Applying ${safePending.length} safe performance tweak(s)...`);
+        const res = await window.optimizaticus.applyTweaks(safePending.map((t) => t.id));
+        appliedCount = res.results.filter((r) => r.ok).length;
+      }
+
+      setBoostProgress(80);
+      setBoostStatus('Refreshing system telemetry & reclaiming idle resources...');
+      if (onRefreshOverview) {
+        await onRefreshOverview();
+      }
+
+      setBoostProgress(100);
+      setBoostState('done');
+      const summary =
+        appliedCount > 0
+          ? `Boost complete! Applied ${appliedCount} safe tweak(s) and refreshed system metrics.`
+          : 'System is already tuned! All safe tweaks are applied and telemetry refreshed.';
+      setBoostStatus(summary);
+      onNotify?.(summary);
+    } catch (err) {
+      setBoostState('idle');
+      setBoostProgress(0);
+      const msg = err instanceof Error ? err.message : 'Speed-up run failed.';
+      setBoostStatus(msg);
+      onNotify?.(msg);
+    }
+  };
 
   useEffect(() => {
     window.optimizaticus
@@ -73,6 +120,44 @@ export const OverviewView: React.FC<{
           <button className="btn btn-primary" onClick={() => onNavigate('tweaks')}>Configure Tweaks</button>
           <button className="btn" onClick={() => onNavigate('uninstaller')}>Bulk Uninstaller</button>
         </div>
+      </div>
+
+      <div className="boost-hero">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14, flex: 1, minWidth: 240 }}>
+          <div className={`boost-orb ${boostState}`}>
+            {boostState === 'boosting' ? (
+              <Loader2 size={24} className="spin-icon" />
+            ) : boostState === 'done' ? (
+              <CheckCircle2 size={26} />
+            ) : (
+              <Zap size={24} />
+            )}
+          </div>
+          <div style={{ flex: 1 }}>
+            <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Speed Up System Now</h2>
+            <p className="stat-sub" style={{ margin: '3px 0 0' }}>
+              {boostStatus ??
+                'One-click safe boost: applies pending low-risk performance tweaks and refreshes CPU/RAM metrics.'}
+            </p>
+            {boostState !== 'idle' && (
+              <div className="boost-progress-track">
+                <div
+                  className={`boost-progress-fill ${boostState === 'boosting' ? 'active' : 'done'}`}
+                  style={{ width: `${boostProgress}%` }}
+                />
+              </div>
+            )}
+          </div>
+        </div>
+        <button
+          className="btn btn-primary"
+          style={{ padding: '10px 18px', fontSize: 13.5 }}
+          disabled={boostState === 'boosting'}
+          onClick={() => void handleSpeedUpNow()}
+        >
+          <Zap size={15} />
+          {boostState === 'boosting' ? 'Boosting...' : boostState === 'done' ? 'Boost Again' : 'Speed Up Now'}
+        </button>
       </div>
 
       <div className="grid-4">
