@@ -2,11 +2,14 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   ArchiveRestore,
+  Download,
   FileCheck2,
+  HardDrive,
   HardDriveDownload,
   Moon,
   Power,
   Settings,
+  ShieldAlert,
   SlidersHorizontal,
   Sun,
   Trash2,
@@ -30,8 +33,22 @@ import { StartupServicesView } from './views/StartupServicesView';
 import { RepairCleanerView } from './views/RepairCleanerView';
 import { AuditComplianceView, BackupsView } from './views/BackupsAuditView';
 import { UpdatesSettingsView } from './views/UpdatesSettingsView';
+import { ProcessSecurityView } from './views/ProcessSecurityView';
+import { DriversUpdatesView } from './views/DriversUpdatesView';
+import { SystemToolsView } from './views/SystemToolsView';
 
-type TabId = 'overview' | 'tweaks' | 'uninstaller' | 'startup' | 'repair' | 'backups' | 'audit' | 'settings';
+type TabId =
+  | 'overview'
+  | 'security'
+  | 'updates'
+  | 'tools'
+  | 'tweaks'
+  | 'uninstaller'
+  | 'startup'
+  | 'repair'
+  | 'backups'
+  | 'audit'
+  | 'settings';
 
 export const App: React.FC = () => {
   const [tab, setTab] = useState<TabId>('overview');
@@ -144,7 +161,10 @@ export const App: React.FC = () => {
   }, [tab, software.length, startupItems.length, cleanupTargets.length, loadSoftware, loadStartupAndServices, loadCleanup, loadSnapshots, loadAudit]);
 
   const navItems: Array<{ id: TabId; label: string; icon: React.ReactNode }> = [
-    { id: 'overview', label: 'Overview & Health', icon: <Activity size={16} /> },
+    { id: 'overview', label: 'Overview & Boost', icon: <Activity size={16} /> },
+    { id: 'security', label: 'Process Inspector', icon: <ShieldAlert size={16} /> },
+    { id: 'updates', label: 'Health, Drivers & Apps', icon: <Download size={16} /> },
+    { id: 'tools', label: 'Disk, Wipe & Browser', icon: <HardDrive size={16} /> },
     { id: 'tweaks', label: 'System Tweaks', icon: <SlidersHorizontal size={16} /> },
     { id: 'uninstaller', label: 'Bulk Uninstaller', icon: <Trash2 size={16} /> },
     { id: 'startup', label: 'Startup & Services', icon: <Power size={16} /> },
@@ -218,6 +238,11 @@ export const App: React.FC = () => {
               onNotify={notify}
             />
           )}
+          {tab === 'security' && <ProcessSecurityView onNotify={notify} />}
+          {tab === 'updates' && (
+            <DriversUpdatesView onNavigate={(t) => setTab(t as TabId)} onNotify={notify} />
+          )}
+          {tab === 'tools' && <SystemToolsView onNotify={notify} />}
           {tab === 'tweaks' && (
             <TweaksView tweaks={tweaks} presets={presets} onRefresh={loadOverview} onApplied={notify} />
           )}

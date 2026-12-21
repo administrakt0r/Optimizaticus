@@ -97,6 +97,80 @@ export const PolicyProfileSchema = z
 
 export const ShutdownMinutesSchema = z.number().int().min(1).max(1440);
 
+export const KillProcessSchema = z
+  .object({
+    pid: z.number().int().min(2).max(4_194_304),
+    force: z.boolean().optional(),
+  })
+  .strict();
+
+export const DriverItemSchema = z
+  .object({
+    id: z.string().min(1).max(240),
+    device: z.string().max(240),
+    vendor: z.string().max(200),
+    currentVersion: z.string().max(120),
+    availableVersion: z.string().max(120).optional(),
+    source: z.enum(['ubuntu_drivers', 'fwupd', 'lspci', 'win32_pnp', 'win32_pnputil']),
+    status: z.enum(['update_available', 'installed', 'problem']),
+    risk: z.enum(['safe', 'caution', 'risky']),
+    installPackage: z.string().max(140).optional(),
+  })
+  .strict();
+
+export const SoftwareUpdateItemSchema = z
+  .object({
+    id: z.string().min(1).max(240),
+    name: z.string().min(1).max(200),
+    packageId: z.string().min(1).max(180),
+    currentVersion: z.string().max(120),
+    availableVersion: z.string().max(120),
+    source: z.enum(['apt', 'flatpak', 'snap', 'winget']),
+    risk: z.enum(['safe', 'caution', 'risky']),
+  })
+  .strict();
+
+export const MaintenanceScheduleSchema = z
+  .object({
+    autoCleanEnabled: z.boolean(),
+    autoCleanFrequencyDays: z.number().int().min(1).max(90),
+    categories: z.array(z.enum(['system_temp', 'app_caches', 'browser_caches'])).min(1).max(3),
+    reminderEnabled: z.boolean(),
+    reminderIntervalDays: z.number().int().min(1).max(90),
+    lastCleanedIso: z.string().max(60).optional(),
+    snoozedUntilIso: z.string().max(60).optional(),
+  })
+  .strict();
+
+export const SafePathInputSchema = z.string().min(1).max(600);
+
+export const SecureDeleteFileSchema = z
+  .object({
+    filePath: z.string().min(1).max(600),
+    passes: z.union([z.literal(1), z.literal(3)]),
+    confirmPhrase: z.literal('SECURE DELETE'),
+  })
+  .strict();
+
+export const WipeFreeSpaceSchema = z
+  .object({
+    targetDir: z.string().min(1).max(600),
+    sizeMb: z.number().int().min(1).max(4096),
+    passes: z.union([z.literal(1), z.literal(3)]),
+    confirmPhrase: z.literal('WIPE FREE SPACE'),
+  })
+  .strict();
+
+export const CreateRestorePointSchema = z.string().min(1).max(100);
+
+export const DeleteRestorePointSchema = z
+  .object({
+    id: z.string().min(1).max(100),
+    provider: z.enum(['windows_vss', 'timeshift', 'snapper', 'none']),
+    confirmPhrase: z.literal('DELETE RESTORE POINT'),
+  })
+  .strict();
+
 export const PurgeOptionsSchema = z
   .object({
     deleteBackups: z.boolean(),

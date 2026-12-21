@@ -1,10 +1,37 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Notification, shell } from 'electron';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
 import { AuditLogger, getAppDataDir } from '../core/audit/auditLog';
 import { buildComplianceReport, formatComplianceReportMarkdown } from '../core/audit/complianceReport';
 import { SnapshotManager } from '../core/backup/snapshotManager';
+import {
+  createSystemRestorePoint as createOsRestorePoint,
+  deleteSystemRestorePoint,
+  listSystemRestorePoints,
+} from '../core/backup/systemRestore';
+import {
+  removeUserExtensionOrMenuPath,
+  scanBrowserExtensions,
+  scanContextMenuEntries,
+} from '../core/browser/browserPlugins';
+import { analyzeDirectoryUsage, findDuplicateFiles } from '../core/disk/diskAnalyzer';
+import { secureDeleteFile, wipeFreeSpaceBounded } from '../core/disk/secureWipe';
+import { computeHealthCheck } from '../core/health/healthCheck';
+import {
+  evaluateMaintenanceStatus,
+  loadMaintenanceSchedule,
+  markCleaningCompleted,
+  saveMaintenanceSchedule,
+  snoozeCleaningReminder,
+} from '../core/maintenance/scheduler';
+import {
+  listAndInspectProcesses,
+  terminateProcessByPid,
+} from '../core/security/processInspector';
+import { installDriverUpdate, scanDrivers } from '../core/updates/driverUpdater';
+import { applySoftwareUpdate, scanSoftwareUpdates } from '../core/updates/softwareUpdater';
 import {
   applySingleTweak,
   buildDryRunPlan,
@@ -29,16 +56,25 @@ import type {
 import { deleteVerifiedLeftovers, scanLeftoversForApp } from '../core/uninstaller/leftoverScanner';
 import {
   CleanupTargetSchema,
+  CreateRestorePointSchema,
+  DeleteRestorePointSchema,
+  DriverItemSchema,
+  KillProcessSchema,
   LeftoverItemSchema,
+  MaintenanceScheduleSchema,
   PolicyProfileSchema,
   PurgeOptionsSchema,
+  SafePathInputSchema,
+  SecureDeleteFileSchema,
   ServiceActionSchema,
   ShutdownMinutesSchema,
   SnapshotIdSchema,
   SoftwareItemSchema,
+  SoftwareUpdateItemSchema,
   StartupItemSchema,
   TweakIdsSchema,
   UpdateCheckInputSchema,
+  WipeFreeSpaceSchema,
 } from './ipcSchemas';
 import { checkSignedUpdate } from './updater';
 
@@ -526,6 +562,205 @@ function registerIpcHandlers(): void {
     return checkSignedUpdate(app.getVersion(), input.manifestUrl);
   });
 
+  // --- Process Security Inspector ---
+  registerSecureHandle('processes:list', () => listAndInspectProcesses(adapter.platform));
+  registerSecureHandle('processes:kill', async (rawInput: unknown) => {
+    const input = KillProcessSchema.parse(rawInput);
+    const res = await terminateProcessByPid(input.pid, input.force ?? false, adapter.platform);
+    auditLogger.append({
+      action: 'process.terminate',
+      target: `PID ${input.pid}`,
+      risk: input.force ? 'risky' : 'caution',
+      status: res.ok ? 'success' : 'failed',
+      details: res.message,
+    });
+    return res;
+  });
+
+  // --- Driver Updater ---
+  registerSecureHandle('drivers:scan', () => scanDrivers(adapter.platform));
+  registerSecureHandle('drivers:install', async (rawItem: unknown) => {
+    const item = DriverItemSchema.parse(rawItem);
+    const res = await installDriverUpdate(item, adapter.platform);
+    auditLogger.append({
+      action: 'drivers.install',
+      target: item.device,
+      risk: item.risk,
+      status: res.ok ? 'success' : 'failed',
+      details: res.message,
+    });
+    return res;
+  });
+
+  // --- Software Updater ---
+  registerSecureHandle('softwareUpdates:scan', () => scanSoftwareUpdates(adapter.platform));
+  registerSecureHandle('softwareUpdates:apply', async (rawItem: unknown) => {
+    const item = SoftwareUpdateItemSchema.parse(rawItem);
+    const res = await applySoftwareUpdate(item, adapter.platform);
+    auditLogger.append({
+      action: 'software.update',
+      target: `${item.source}:${item.packageId}`,
+      risk: item.risk,
+      status: res.ok ? 'success' : 'failed',
+      details: res.message,
+    });
+    return res;
+  });
+
+  // --- Full Health Check ---
+  registerSecureHandle('health:runFullCheck', async () => {
+    const [telemetry, states, targets, procs, swUpdates, drivers] = await Promise.all([
+      adapter.getTelemetry(),
+      inspectTweakStates(),
+      adapter.scanCleanupTargets(),
+      listAndInspectProcesses(adapter.platform),
+      scanSoftwareUpdates(adapter.platform),
+      scanDrivers(adapter.platform),
+    ]);
+    const pendingSafeTweaksCount = states.filter((s) => s.risk === 'safe' && s.supported && !s.applied).length;
+    const reclaimableBytes = targets.reduce((sum, t) => sum + (t.sizeBytes || 0), 0);
+    const suspiciousProcessesCount = procs.filter((p) => p.risk === 'risky').length;
+    return computeHealthCheck({
+      telemetry,
+      pendingSafeTweaksCount,
+      reclaimableBytes,
+      suspiciousProcessesCount,
+      outdatedSoftwareCount: swUpdates.items.length,
+      driverUpdatesCount: drivers.updateCount,
+    });
+  });
+
+  // --- Auto-Clean & Cleaning Reminders ---
+  registerSecureHandle('maintenance:get', () => {
+    const schedule = loadMaintenanceSchedule();
+    return { schedule, status: evaluateMaintenanceStatus(schedule) };
+  });
+  registerSecureHandle('maintenance:save', (rawSchedule: unknown) => {
+    const parsed = MaintenanceScheduleSchema.parse(rawSchedule);
+    const schedule = saveMaintenanceSchedule(parsed);
+    return { schedule, status: evaluateMaintenanceStatus(schedule) };
+  });
+  registerSecureHandle('maintenance:markCleaned', () => {
+    const schedule = markCleaningCompleted();
+    return { schedule, status: evaluateMaintenanceStatus(schedule) };
+  });
+  registerSecureHandle('maintenance:snooze', (rawDays: unknown) => {
+    const days = z.number().int().min(1).max(30).parse(rawDays);
+    const schedule = snoozeCleaningReminder(days);
+    return { schedule, status: evaluateMaintenanceStatus(schedule) };
+  });
+
+  // --- Browser Plugins & Context Menus ---
+  registerSecureHandle('browser:scanExtensions', () => scanBrowserExtensions(adapter.platform));
+  registerSecureHandle('browser:scanContextMenus', () => scanContextMenuEntries(adapter.platform));
+  registerSecureHandle('browser:removePath', (rawPath: unknown) => {
+    const targetPath = SafePathInputSchema.parse(rawPath);
+    const res = removeUserExtensionOrMenuPath(targetPath);
+    auditLogger.append({
+      action: 'browser.remove_item',
+      target: targetPath,
+      risk: 'caution',
+      status: res.ok ? 'success' : 'failed',
+      details: res.message,
+    });
+    return res;
+  });
+
+  // --- Disk Analyzer & Duplicate Finder ---
+  registerSecureHandle('disk:pickDirectory', async () => {
+    const pick = await dialog.showOpenDialog({
+      title: 'Choose Directory to Analyze',
+      defaultPath: os.homedir(),
+      properties: ['openDirectory'],
+    });
+    return pick.canceled ? null : pick.filePaths[0] ?? null;
+  });
+  registerSecureHandle('disk:pickFile', async () => {
+    const pick = await dialog.showOpenDialog({
+      title: 'Choose File for Secure Deletion',
+      defaultPath: os.homedir(),
+      properties: ['openFile'],
+    });
+    return pick.canceled ? null : pick.filePaths[0] ?? null;
+  });
+  registerSecureHandle('disk:analyze', (rawDir: unknown) => {
+    const dir = SafePathInputSchema.parse(rawDir || os.homedir());
+    return analyzeDirectoryUsage(dir);
+  });
+  registerSecureHandle('disk:findDuplicates', (rawDir: unknown) => {
+    const dir = SafePathInputSchema.parse(rawDir || os.homedir());
+    return findDuplicateFiles(dir);
+  });
+  registerSecureHandle('disk:trashFile', async (rawPath: unknown) => {
+    const filePath = SafePathInputSchema.parse(rawPath);
+    try {
+      await shell.trashItem(filePath);
+      auditLogger.append({
+        action: 'disk.trash_duplicate',
+        target: filePath,
+        risk: 'caution',
+        status: 'success',
+        details: 'Moved duplicate file to OS Trash/Recycle Bin.',
+      });
+      return { ok: true, message: 'Moved to Trash/Recycle Bin.' };
+    } catch (err) {
+      return { ok: false, message: err instanceof Error ? err.message : 'Failed to move to Trash.' };
+    }
+  });
+
+  // --- Secure File Deletion & Bounded Free-Space Wipe ---
+  registerSecureHandle('wipe:secureDeleteFile', (rawInput: unknown) => {
+    const input = SecureDeleteFileSchema.parse(rawInput);
+    const res = secureDeleteFile(input.filePath, input.passes);
+    auditLogger.append({
+      action: 'disk.secure_delete',
+      target: input.filePath,
+      risk: 'risky',
+      status: res.ok ? 'success' : 'failed',
+      details: res.message,
+    });
+    return res;
+  });
+  registerSecureHandle('wipe:freeSpace', (rawInput: unknown) => {
+    const input = WipeFreeSpaceSchema.parse(rawInput);
+    const res = wipeFreeSpaceBounded(input.targetDir, input.sizeMb, input.passes);
+    auditLogger.append({
+      action: 'disk.wipe_free_space',
+      target: `${input.targetDir} (${input.sizeMb} MB)`,
+      risk: 'risky',
+      status: res.ok ? 'success' : 'failed',
+      details: res.message,
+    });
+    return res;
+  });
+
+  // --- OS System Restore Management ---
+  registerSecureHandle('restore:list', () => listSystemRestorePoints(adapter.platform));
+  registerSecureHandle('restore:create', async (rawDesc: unknown) => {
+    const desc = CreateRestorePointSchema.parse(rawDesc);
+    const res = await createOsRestorePoint(desc, adapter.platform);
+    auditLogger.append({
+      action: 'restore.create',
+      target: desc,
+      risk: 'caution',
+      status: res.ok ? 'success' : 'failed',
+      details: res.message,
+    });
+    return res;
+  });
+  registerSecureHandle('restore:delete', async (rawInput: unknown) => {
+    const input = DeleteRestorePointSchema.parse(rawInput);
+    const res = await deleteSystemRestorePoint(input.id, input.provider, adapter.platform);
+    auditLogger.append({
+      action: 'restore.delete',
+      target: `${input.provider}:${input.id}`,
+      risk: 'risky',
+      status: res.ok ? 'success' : 'failed',
+      details: res.message,
+    });
+    return res;
+  });
+
   registerSecureHandle('app:purgeSelf', async (rawOpts: unknown) => {
     const opts = PurgeOptionsSchema.parse(rawOpts);
     const dataDir = getAppDataDir();
@@ -566,6 +801,20 @@ function registerIpcHandlers(): void {
 app.whenReady().then(() => {
   registerIpcHandlers();
   createWindow();
+
+  // Check cleaning reminder once on startup (zero background daemon)
+  try {
+    const schedule = loadMaintenanceSchedule();
+    const status = evaluateMaintenanceStatus(schedule);
+    if (status.reminderDue && Notification.isSupported()) {
+      new Notification({
+        title: 'Optimizaticus Cleaning Reminder',
+        body: 'Scheduled cleanup is due. Open Repair & Cleaner to free up space safely.',
+      }).show();
+    }
+  } catch {
+    // ignore notification errors
+  }
 });
 
 // Zero background footprint: always exit completely when all windows close

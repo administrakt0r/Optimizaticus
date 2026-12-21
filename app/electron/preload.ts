@@ -16,8 +16,16 @@ import type {
   UpdateCheckResult,
 } from '../core/types';
 import type { PresetDefinition } from '../core/catalog/presets';
+import type { SystemRestoreListResult, SystemRestoreProvider } from '../core/backup/systemRestore';
+import type { BrowserExtensionItem, ContextMenuItem } from '../core/browser/browserPlugins';
+import type { DiskAnalysisResult, DuplicateScanResult } from '../core/disk/diskAnalyzer';
+import type { HealthCheckReport } from '../core/health/healthCheck';
+import type { MaintenanceSchedule, MaintenanceStatus } from '../core/maintenance/scheduler';
 import type { RemediationCandidate } from '../core/policy/policyEngine';
 import type { ShutdownStatus } from '../core/power/shutdownTimer';
+import type { ProcessInspectionItem } from '../core/security/processInspector';
+import type { DriverItem, DriverScanResult } from '../core/updates/driverUpdater';
+import type { SoftwareUpdateItem, SoftwareUpdateScanResult } from '../core/updates/softwareUpdater';
 
 const api = {
   getTelemetry: (): Promise<SystemTelemetry> => ipcRenderer.invoke('system:telemetry'),
@@ -79,6 +87,62 @@ const api = {
     ipcRenderer.invoke('policy:exportComplianceReport', profile),
 
   checkUpdates: (manifestUrl: string): Promise<UpdateCheckResult> => ipcRenderer.invoke('updates:check', { manifestUrl }),
+
+  listProcesses: (): Promise<ProcessInspectionItem[]> => ipcRenderer.invoke('processes:list'),
+  killProcess: (pid: number, force?: boolean): Promise<{ ok: boolean; message: string }> =>
+    ipcRenderer.invoke('processes:kill', { pid, force }),
+
+  scanDrivers: (): Promise<DriverScanResult> => ipcRenderer.invoke('drivers:scan'),
+  installDriver: (item: DriverItem): Promise<{ ok: boolean; message: string }> =>
+    ipcRenderer.invoke('drivers:install', item),
+
+  scanSoftwareUpdates: (): Promise<SoftwareUpdateScanResult> => ipcRenderer.invoke('softwareUpdates:scan'),
+  applySoftwareUpdate: (item: SoftwareUpdateItem): Promise<{ ok: boolean; message: string }> =>
+    ipcRenderer.invoke('softwareUpdates:apply', item),
+
+  runFullHealthCheck: (): Promise<HealthCheckReport> => ipcRenderer.invoke('health:runFullCheck'),
+
+  getMaintenanceSchedule: (): Promise<{ schedule: MaintenanceSchedule; status: MaintenanceStatus }> =>
+    ipcRenderer.invoke('maintenance:get'),
+  saveMaintenanceSchedule: (
+    schedule: MaintenanceSchedule,
+  ): Promise<{ schedule: MaintenanceSchedule; status: MaintenanceStatus }> =>
+    ipcRenderer.invoke('maintenance:save', schedule),
+  markCleaningCompleted: (): Promise<{ schedule: MaintenanceSchedule; status: MaintenanceStatus }> =>
+    ipcRenderer.invoke('maintenance:markCleaned'),
+  snoozeCleaningReminder: (days: number): Promise<{ schedule: MaintenanceSchedule; status: MaintenanceStatus }> =>
+    ipcRenderer.invoke('maintenance:snooze', days),
+
+  scanBrowserExtensions: (): Promise<BrowserExtensionItem[]> => ipcRenderer.invoke('browser:scanExtensions'),
+  scanContextMenus: (): Promise<ContextMenuItem[]> => ipcRenderer.invoke('browser:scanContextMenus'),
+  removeBrowserOrMenuPath: (targetPath: string): Promise<{ ok: boolean; message: string }> =>
+    ipcRenderer.invoke('browser:removePath', targetPath),
+
+  pickDirectory: (): Promise<string | null> => ipcRenderer.invoke('disk:pickDirectory'),
+  pickFile: (): Promise<string | null> => ipcRenderer.invoke('disk:pickFile'),
+  analyzeDisk: (dir: string): Promise<DiskAnalysisResult> => ipcRenderer.invoke('disk:analyze', dir),
+  findDuplicates: (dir: string): Promise<DuplicateScanResult> => ipcRenderer.invoke('disk:findDuplicates', dir),
+  trashFile: (filePath: string): Promise<{ ok: boolean; message: string }> =>
+    ipcRenderer.invoke('disk:trashFile', filePath),
+
+  secureDeleteFile: (
+    filePath: string,
+    passes: 1 | 3,
+  ): Promise<{ ok: boolean; passes: number; bytesOverwritten: number; message: string }> =>
+    ipcRenderer.invoke('wipe:secureDeleteFile', { filePath, passes, confirmPhrase: 'SECURE DELETE' }),
+  wipeFreeSpace: (
+    targetDir: string,
+    sizeMb: number,
+    passes: 1 | 3,
+  ): Promise<{ ok: boolean; bytesWritten: number; message: string }> =>
+    ipcRenderer.invoke('wipe:freeSpace', { targetDir, sizeMb, passes, confirmPhrase: 'WIPE FREE SPACE' }),
+
+  listRestorePoints: (): Promise<SystemRestoreListResult> => ipcRenderer.invoke('restore:list'),
+  createRestorePoint: (description: string): Promise<{ ok: boolean; message: string }> =>
+    ipcRenderer.invoke('restore:create', description),
+  deleteRestorePoint: (id: string, provider: SystemRestoreProvider): Promise<{ ok: boolean; message: string }> =>
+    ipcRenderer.invoke('restore:delete', { id, provider, confirmPhrase: 'DELETE RESTORE POINT' }),
+
   purgeSelf: (deleteBackups: boolean): Promise<{ ok: boolean; message: string }> =>
     ipcRenderer.invoke('app:purgeSelf', { deleteBackups, confirmPhrase: 'PURGE OPTIMIZATICUS' }),
 
