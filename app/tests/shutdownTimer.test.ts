@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { resolveUnixBinary } from '../core/exec/safeExec';
 import {
   buildCancelShutdownCommand,
   buildScheduleShutdownCommand,
@@ -43,19 +44,26 @@ describe('shutdownTimer', () => {
       command: 'shutdown',
       args: ['-c'],
     });
-    expect(buildCancelShutdownCommand('linux', true)).toEqual({
-      command: 'pkexec',
-      args: ['shutdown', '-c'],
-    });
+    const pkCancel = buildCancelShutdownCommand('linux', true, '/usr/sbin/shutdown');
+    expect(pkCancel.command).toMatch(/pkexec$/);
+    expect(pkCancel.args).toEqual(['/usr/sbin/shutdown', '-c']);
     expect(buildCancelShutdownCommand('win32')).toEqual({
       command: 'shutdown.exe',
       args: ['/a'],
     });
   });
 
-  it('uses pkexec on linux when elevation is requested for scheduling', () => {
-    const cmd = buildScheduleShutdownCommand('linux', 15, true);
-    expect(cmd.command).toBe('pkexec');
-    expect(cmd.args).toEqual(['shutdown', '-h', '+15']);
+  it('uses pkexec with absolute shutdown binary path on linux when elevation is requested', () => {
+    const cmd = buildScheduleShutdownCommand('linux', 15, true, '/usr/sbin/shutdown');
+    expect(cmd.command).toMatch(/pkexec$/);
+    expect(cmd.args).toEqual(['/usr/sbin/shutdown', '-h', '+15']);
+  });
+
+  it('resolves shutdown binary on linux systems with sbin omitted from PATH', () => {
+    if (process.platform === 'linux') {
+      const resolved = resolveUnixBinary('shutdown');
+      expect(resolved.exists).toBe(true);
+      expect(resolved.path).toMatch(/\/shutdown$/);
+    }
   });
 });

@@ -6,8 +6,8 @@ ROOT_DIR="${SCRIPT_DIR}"
 APP_DIR="${ROOT_DIR}/app"
 LOG_FILE="${TMPDIR:-/tmp}/optimizaticus-launch.log"
 
-# Desktop launchers often run with a minimal PATH that omits user-installed Node/npm.
-export PATH="${HOME}/.local/bin:/usr/local/bin:${PATH}"
+# Desktop launchers often run with a minimal PATH that omits user-installed Node/npm and sbin tools.
+export PATH="${HOME}/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/sbin:${PATH}"
 
 notify_error() {
   local msg="$1"

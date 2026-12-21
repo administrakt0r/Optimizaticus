@@ -1,7 +1,34 @@
 import { execFile, spawn, ChildProcess } from 'node:child_process';
+import fs from 'node:fs';
 import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
+
+const UNIX_BIN_DIRS = [
+  '/usr/local/sbin',
+  '/usr/local/bin',
+  '/usr/sbin',
+  '/usr/bin',
+  '/sbin',
+  '/bin',
+];
+
+/**
+ * Resolves a Unix command to its absolute path across standard bin/sbin directories.
+ * Essential for `pkexec`, which uses a restricted PATH that often omits `/sbin` and `/usr/sbin`.
+ */
+export function resolveUnixBinary(name: string): { path: string; exists: boolean } {
+  if (!name || name.includes('/')) {
+    return { path: name, exists: Boolean(name) && fs.existsSync(name) };
+  }
+  for (const dir of UNIX_BIN_DIRS) {
+    const candidate = `${dir}/${name}`;
+    if (fs.existsSync(candidate)) {
+      return { path: candidate, exists: true };
+    }
+  }
+  return { path: name, exists: false };
+}
 
 export interface ExecResult {
   ok: boolean;

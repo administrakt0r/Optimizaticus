@@ -41,7 +41,7 @@ import {
 import { PRESET_DEFINITIONS } from '../core/catalog/presets';
 import { TWEAK_CATALOG } from '../core/catalog/tweaksCatalog';
 import { validateSafeDeletionPath } from '../core/exec/pathGuard';
-import { safeExecFile, terminateAllChildProcesses } from '../core/exec/safeExec';
+import { resolveUnixBinary, safeExecFile, terminateAllChildProcesses } from '../core/exec/safeExec';
 import { buildPolicyProfile, evaluatePolicyDrift, planPolicyRemediation } from '../core/policy/policyEngine';
 import { cancelSystemShutdown, scheduleSystemShutdown, type ShutdownStatus } from '../core/power/shutdownTimer';
 import type { PlatformAdapter } from '../core/platforms/adapter';
@@ -410,9 +410,16 @@ function registerIpcHandlers(): void {
     }
     if (op === 'linux_fstrim' && process.platform === 'linux') {
       const isRoot = typeof process.getuid === 'function' && process.getuid() === 0;
-      const res = await safeExecFile(isRoot ? 'fstrim' : 'pkexec', isRoot ? ['-av'] : ['fstrim', '-av'], {
-        timeoutMs: 60_000,
-      });
+      const fstrimBin = resolveUnixBinary('fstrim');
+      if (!fstrimBin.exists) {
+        return { ok: false, output: 'fstrim not found in /usr/sbin, /sbin, /usr/bin, or /bin (install util-linux).' };
+      }
+      const pkexecBin = resolveUnixBinary('pkexec');
+      const res = await safeExecFile(
+        isRoot ? fstrimBin.path : (pkexecBin.exists ? pkexecBin.path : 'pkexec'),
+        isRoot ? ['-av'] : [fstrimBin.path, '-av'],
+        { timeoutMs: 60_000 },
+      );
       return { ok: res.ok, output: res.stdout || res.stderr };
     }
     if (op === 'win_sfc' && process.platform === 'win32') {

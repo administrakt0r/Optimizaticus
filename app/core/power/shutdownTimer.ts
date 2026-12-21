@@ -1,4 +1,4 @@
-import { safeExecFile } from '../exec/safeExec';
+import { resolveUnixBinary, safeExecFile } from '../exec/safeExec';
 import type { PlatformId } from '../types';
 
 export const MIN_SHUTDOWN_MINUTES = 1;
@@ -40,6 +40,7 @@ export function buildScheduleShutdownCommand(
   platform: PlatformId,
   minutes: number,
   usePkexec = false,
+  linuxShutdownBin = 'shutdown',
 ): ShutdownCommandSpec {
   const check = validateShutdownMinutes(minutes);
   if (!check.valid) {
@@ -57,16 +58,17 @@ export function buildScheduleShutdownCommand(
   }
 
   if (usePkexec) {
+    const pkexecBin = resolveUnixBinary('pkexec');
     return {
-      command: 'pkexec',
-      args: ['shutdown', '-h', `+${minutes}`],
+      command: pkexecBin.exists ? pkexecBin.path : 'pkexec',
+      args: [linuxShutdownBin, '-h', `+${minutes}`],
       delayMinutes: minutes,
       delaySeconds,
     };
   }
 
   return {
-    command: 'shutdown',
+    command: linuxShutdownBin,
     args: ['-h', `+${minutes}`],
     delayMinutes: minutes,
     delaySeconds,
@@ -79,19 +81,61 @@ export function buildScheduleShutdownCommand(
 export function buildCancelShutdownCommand(
   platform: PlatformId,
   usePkexec = false,
+  linuxShutdownBin = 'shutdown',
 ): { command: string; args: string[] } {
   if (platform === 'win32') {
     return { command: 'shutdown.exe', args: ['/a'] };
   }
   if (usePkexec) {
-    return { command: 'pkexec', args: ['shutdown', '-c'] };
+    const pkexecBin = resolveUnixBinary('pkexec');
+    return {
+      command: pkexecBin.exists ? pkexecBin.path : 'pkexec',
+      args: [linuxShutdownBin, '-c'],
+    };
   }
-  return { command: 'shutdown', args: ['-c'] };
+  return { command: linuxShutdownBin, args: ['-c'] };
+}
+
+async function ensureLinuxShutdownBinary(usePkexec: boolean): Promise<{ path: string; ok: boolean; error?: string }> {
+  const found = resolveUnixBinary('shutdown');
+  if (found.exists) {
+    return { path: found.path, ok: true };
+  }
+
+  // If shutdown is genuinely missing on Debian/Ubuntu, try installing systemd-sysv automatically.
+  const aptGet = resolveUnixBinary('apt-get');
+  if (aptGet.exists) {
+    const pkexecBin = resolveUnixBinary('pkexec');
+    const installCmd = usePkexec ? (pkexecBin.exists ? pkexecBin.path : 'pkexec') : aptGet.path;
+    const installArgs = usePkexec
+      ? [aptGet.path, 'install', '-y', 'systemd-sysv']
+      : ['install', '-y', 'systemd-sysv'];
+    const installRes = await safeExecFile(installCmd, installArgs, { timeoutMs: 120_000 });
+    if (installRes.ok) {
+      const recheck = resolveUnixBinary('shutdown');
+      if (recheck.exists) {
+        return { path: recheck.path, ok: true };
+      }
+    } else {
+      return {
+        path: 'shutdown',
+        ok: false,
+        error: `shutdown is missing and automatic install of systemd-sysv failed: ${installRes.stderr || installRes.stdout}`.trim(),
+      };
+    }
+  }
+
+  return {
+    path: 'shutdown',
+    ok: false,
+    error: 'The "shutdown" command was not found in /usr/sbin, /sbin, /usr/bin, or /bin. Install systemd-sysv (Debian/Ubuntu) or systemd.',
+  };
 }
 
 /**
  * Schedules a native OS shutdown after the specified number of minutes.
- * On non-root Linux sessions, uses pkexec to display the native OS elevation prompt.
+ * On non-root Linux sessions, resolves the absolute path to shutdown (so pkexec
+ * finds it even when /sbin is omitted from PATH) and auto-installs systemd-sysv if absent.
  */
 export async function scheduleSystemShutdown(
   minutes: number,
@@ -103,7 +147,16 @@ export async function scheduleSystemShutdown(
   }
 
   const needsPkexec = platform === 'linux' && typeof process.getuid === 'function' && process.getuid() !== 0;
-  const spec = buildScheduleShutdownCommand(platform, minutes, needsPkexec);
+  let linuxBin = 'shutdown';
+  if (platform === 'linux') {
+    const ensured = await ensureLinuxShutdownBinary(needsPkexec);
+    if (!ensured.ok) {
+      return { ok: false, message: ensured.error ?? 'Failed to locate or install shutdown.' };
+    }
+    linuxBin = ensured.path;
+  }
+
+  const spec = buildScheduleShutdownCommand(platform, minutes, needsPkexec, linuxBin);
   const res = await safeExecFile(spec.command, spec.args, { timeoutMs: 30_000 });
   if (!res.ok) {
     return {
@@ -127,7 +180,19 @@ export async function cancelSystemShutdown(
   platform: PlatformId = process.platform === 'win32' ? 'win32' : 'linux',
 ): Promise<{ ok: boolean; message: string }> {
   const needsPkexec = platform === 'linux' && typeof process.getuid === 'function' && process.getuid() !== 0;
-  const spec = buildCancelShutdownCommand(platform, needsPkexec);
+  let linuxBin = 'shutdown';
+  if (platform === 'linux') {
+    const found = resolveUnixBinary('shutdown');
+    if (!found.exists) {
+      return {
+        ok: false,
+        message: 'The "shutdown" command was not found in /usr/sbin, /sbin, /usr/bin, or /bin.',
+      };
+    }
+    linuxBin = found.path;
+  }
+
+  const spec = buildCancelShutdownCommand(platform, needsPkexec, linuxBin);
   const res = await safeExecFile(spec.command, spec.args, { timeoutMs: 30_000 });
   if (!res.ok) {
     return {
