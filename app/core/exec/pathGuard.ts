@@ -132,7 +132,10 @@ export function validateSafeDeletionPath(
       return { allowed: false, reason: 'Refusing to follow or delete symbolic link' };
     }
     const real = fs.realpathSync(trimmed);
-    const normReal = real.replace(/[\\/]+$/, '').toLowerCase();
+    const normReal =
+      platform === 'win32'
+        ? real.replace(/\\+$/, '').toLowerCase()
+        : real.replace(/\/+$/, '') || '/';
     if (PROTECTED_UNIX_PREFIXES.has(normReal) || PROTECTED_WIN_EXACT.has(normReal)) {
       return { allowed: false, reason: 'Resolved realpath points to protected root' };
     }
