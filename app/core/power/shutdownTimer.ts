@@ -39,6 +39,7 @@ export function validateShutdownMinutes(minutes: number): { valid: boolean; reas
 export function buildScheduleShutdownCommand(
   platform: PlatformId,
   minutes: number,
+  usePkexec = false,
 ): ShutdownCommandSpec {
   const check = validateShutdownMinutes(minutes);
   if (!check.valid) {
@@ -55,6 +56,15 @@ export function buildScheduleShutdownCommand(
     };
   }
 
+  if (usePkexec) {
+    return {
+      command: 'pkexec',
+      args: ['shutdown', '-h', `+${minutes}`],
+      delayMinutes: minutes,
+      delaySeconds,
+    };
+  }
+
   return {
     command: 'shutdown',
     args: ['-h', `+${minutes}`],
@@ -66,16 +76,22 @@ export function buildScheduleShutdownCommand(
 /**
  * Builds parameterized (shell: false) command arguments to cancel a scheduled shutdown.
  */
-export function buildCancelShutdownCommand(platform: PlatformId): { command: string; args: string[] } {
+export function buildCancelShutdownCommand(
+  platform: PlatformId,
+  usePkexec = false,
+): { command: string; args: string[] } {
   if (platform === 'win32') {
     return { command: 'shutdown.exe', args: ['/a'] };
+  }
+  if (usePkexec) {
+    return { command: 'pkexec', args: ['shutdown', '-c'] };
   }
   return { command: 'shutdown', args: ['-c'] };
 }
 
 /**
  * Schedules a native OS shutdown after the specified number of minutes.
- * Uses shell: false parameterized execution with zero background daemon overhead.
+ * On non-root Linux sessions, uses pkexec to display the native OS elevation prompt.
  */
 export async function scheduleSystemShutdown(
   minutes: number,
@@ -86,12 +102,13 @@ export async function scheduleSystemShutdown(
     return { ok: false, message: check.reason ?? 'Invalid shutdown delay.' };
   }
 
-  const spec = buildScheduleShutdownCommand(platform, minutes);
-  const res = await safeExecFile(spec.command, spec.args, { timeoutMs: 10_000 });
+  const needsPkexec = platform === 'linux' && typeof process.getuid === 'function' && process.getuid() !== 0;
+  const spec = buildScheduleShutdownCommand(platform, minutes, needsPkexec);
+  const res = await safeExecFile(spec.command, spec.args, { timeoutMs: 30_000 });
   if (!res.ok) {
     return {
       ok: false,
-      message: res.stderr || res.stdout || 'Failed to schedule system shutdown (may require elevated privileges).',
+      message: res.stderr || res.stdout || 'Failed to schedule system shutdown (elevation cancelled or unavailable).',
     };
   }
 
@@ -109,8 +126,9 @@ export async function scheduleSystemShutdown(
 export async function cancelSystemShutdown(
   platform: PlatformId = process.platform === 'win32' ? 'win32' : 'linux',
 ): Promise<{ ok: boolean; message: string }> {
-  const spec = buildCancelShutdownCommand(platform);
-  const res = await safeExecFile(spec.command, spec.args, { timeoutMs: 10_000 });
+  const needsPkexec = platform === 'linux' && typeof process.getuid === 'function' && process.getuid() !== 0;
+  const spec = buildCancelShutdownCommand(platform, needsPkexec);
+  const res = await safeExecFile(spec.command, spec.args, { timeoutMs: 30_000 });
   if (!res.ok) {
     return {
       ok: false,

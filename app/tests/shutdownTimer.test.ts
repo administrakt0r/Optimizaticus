@@ -43,9 +43,19 @@ describe('shutdownTimer', () => {
       command: 'shutdown',
       args: ['-c'],
     });
+    expect(buildCancelShutdownCommand('linux', true)).toEqual({
+      command: 'pkexec',
+      args: ['shutdown', '-c'],
+    });
     expect(buildCancelShutdownCommand('win32')).toEqual({
       command: 'shutdown.exe',
       args: ['/a'],
     });
+  });
+
+  it('uses pkexec on linux when elevation is requested for scheduling', () => {
+    const cmd = buildScheduleShutdownCommand('linux', 15, true);
+    expect(cmd.command).toBe('pkexec');
+    expect(cmd.args).toEqual(['shutdown', '-h', '+15']);
   });
 });
