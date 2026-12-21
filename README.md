@@ -14,6 +14,7 @@ Enterprise cross-platform (**Windows & Linux**) PC/laptop optimizer, BCU-style b
 - **Automatic Backups & Risk Tiers**: `SAFE`, `CAUTION`, and `RISKY` classifications with pre-flight Dry-Run diffs and automatic SHA-256 backup snapshots.
 - **Tamper-Evident Audit Log**: Hash-chained `audit.jsonl` with built-in integrity verification.
 - **Signed Updates**: HTTPS-only manifest check verified with Ed25519 signatures and SHA-256 digests.
+- **Scheduled Shutdown Timer**: Turn off the PC automatically after 1–1440 minutes using native OS scheduling (`shutdown -h +N` / `shutdown.exe /s /t N`) with one-click cancel and audit logging.
 - **Complete Self-Purge**: Built-in **Uninstall & Purge Optimizaticus** removes all application files, caches, shortcuts, and registry keys.
 
 ## Development & Verification

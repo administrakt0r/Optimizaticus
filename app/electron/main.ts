@@ -16,6 +16,7 @@ import { TWEAK_CATALOG } from '../core/catalog/tweaksCatalog';
 import { validateSafeDeletionPath } from '../core/exec/pathGuard';
 import { safeExecFile, terminateAllChildProcesses } from '../core/exec/safeExec';
 import { buildPolicyProfile, evaluatePolicyDrift, planPolicyRemediation } from '../core/policy/policyEngine';
+import { cancelSystemShutdown, scheduleSystemShutdown, type ShutdownStatus } from '../core/power/shutdownTimer';
 import type { PlatformAdapter } from '../core/platforms/adapter';
 import { LinuxAdapter } from '../core/platforms/linuxAdapter';
 import { Win32Adapter } from '../core/platforms/win32Adapter';
@@ -32,6 +33,7 @@ import {
   PolicyProfileSchema,
   PurgeOptionsSchema,
   ServiceActionSchema,
+  ShutdownMinutesSchema,
   SnapshotIdSchema,
   SoftwareItemSchema,
   StartupItemSchema,
@@ -43,6 +45,7 @@ import { checkSignedUpdate } from './updater';
 const adapter: PlatformAdapter = process.platform === 'win32' ? new Win32Adapter() : new LinuxAdapter();
 const auditLogger = new AuditLogger();
 const snapshotManager = new SnapshotManager();
+let activeShutdownTimer: ShutdownStatus = { scheduled: false };
 
 let mainWindow: BrowserWindow | null = null;
 const DEV_URL = process.env.VITE_DEV_SERVER_URL;
@@ -298,6 +301,50 @@ function registerIpcHandlers(): void {
       details: res.message,
     });
     return res;
+  });
+
+  registerSecureHandle('power:getShutdownStatus', () => {
+    if (activeShutdownTimer.scheduled && activeShutdownTimer.scheduledForIso) {
+      if (Date.parse(activeShutdownTimer.scheduledForIso) <= Date.now()) {
+        activeShutdownTimer = { scheduled: false };
+      }
+    }
+    return activeShutdownTimer;
+  });
+
+  registerSecureHandle('power:scheduleShutdown', async (rawMinutes: unknown) => {
+    const minutes = ShutdownMinutesSchema.parse(rawMinutes);
+    const res = await scheduleSystemShutdown(minutes, adapter.platform);
+    if (res.ok && res.scheduledForIso) {
+      activeShutdownTimer = {
+        scheduled: true,
+        scheduledForIso: res.scheduledForIso,
+        delayMinutes: minutes,
+      };
+    }
+    auditLogger.append({
+      action: 'power.shutdown.schedule',
+      target: `${minutes}m`,
+      risk: 'caution',
+      status: res.ok ? 'success' : 'failed',
+      details: res.message,
+    });
+    return { ...res, status: activeShutdownTimer };
+  });
+
+  registerSecureHandle('power:cancelShutdown', async () => {
+    const res = await cancelSystemShutdown(adapter.platform);
+    if (res.ok) {
+      activeShutdownTimer = { scheduled: false };
+    }
+    auditLogger.append({
+      action: 'power.shutdown.cancel',
+      target: 'system',
+      risk: 'safe',
+      status: res.ok ? 'success' : 'failed',
+      details: res.message,
+    });
+    return { ...res, status: activeShutdownTimer };
   });
 
   registerSecureHandle('cleanup:scan', () => adapter.scanCleanupTargets());

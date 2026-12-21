@@ -1,5 +1,5 @@
-import React from 'react';
-import { BatteryCharging, Cpu, HardDrive, ShieldCheck } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { BatteryCharging, Cpu, HardDrive, Power, ShieldCheck } from 'lucide-react';
 import type { SystemTelemetry } from '@core/types';
 import { formatBytes } from '../components/SharedComponents';
 
@@ -7,6 +7,51 @@ export const OverviewView: React.FC<{
   telemetry: SystemTelemetry | null;
   onNavigate: (tab: string) => void;
 }> = ({ telemetry, onNavigate }) => {
+  const [minutesInput, setMinutesInput] = useState('30');
+  const [scheduledForIso, setScheduledForIso] = useState<string | null>(null);
+  const [shutdownBusy, setShutdownBusy] = useState(false);
+  const [shutdownMsg, setShutdownMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    window.optimizaticus
+      .getShutdownStatus()
+      .then((s) => setScheduledForIso(s.scheduled && s.scheduledForIso ? s.scheduledForIso : null))
+      .catch(() => {});
+  }, []);
+
+  const handleScheduleShutdown = async (overrideMinutes?: number) => {
+    const mins = overrideMinutes ?? Number.parseInt(minutesInput, 10);
+    if (!Number.isInteger(mins) || mins < 1 || mins > 1440) {
+      setShutdownMsg('Enter a whole number between 1 and 1440 minutes.');
+      return;
+    }
+    setShutdownBusy(true);
+    setShutdownMsg(null);
+    try {
+      const res = await window.optimizaticus.scheduleShutdown(mins);
+      setShutdownMsg(res.message);
+      setScheduledForIso(res.status.scheduled && res.status.scheduledForIso ? res.status.scheduledForIso : null);
+    } catch (err) {
+      setShutdownMsg(err instanceof Error ? err.message : 'Failed to schedule shutdown.');
+    } finally {
+      setShutdownBusy(false);
+    }
+  };
+
+  const handleCancelShutdown = async () => {
+    setShutdownBusy(true);
+    setShutdownMsg(null);
+    try {
+      const res = await window.optimizaticus.cancelShutdown();
+      setShutdownMsg(res.message);
+      if (res.ok) setScheduledForIso(null);
+    } catch (err) {
+      setShutdownMsg(err instanceof Error ? err.message : 'Failed to cancel shutdown.');
+    } finally {
+      setShutdownBusy(false);
+    }
+  };
+
   if (!telemetry) {
     return <div className="card">Collecting live system telemetry...</div>;
   }
@@ -90,6 +135,65 @@ export const OverviewView: React.FC<{
             CPU Model: <span className="mono">{telemetry.cpuModel}</span>
           </p>
         </div>
+      </div>
+
+      <div className="card" style={{ marginTop: 16 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+          <div>
+            <h3 style={{ margin: 0, fontSize: 15, display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Power size={15} /> Scheduled Shutdown Timer
+            </h3>
+            <p className="stat-sub" style={{ margin: '4px 0 0' }}>
+              Turn off this PC automatically after a set number of minutes using the native OS scheduler (0 background daemons).
+            </p>
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+            {[15, 30, 60, 120].map((m) => (
+              <button
+                key={m}
+                className="btn"
+                disabled={shutdownBusy}
+                onClick={() => {
+                  setMinutesInput(String(m));
+                  void handleScheduleShutdown(m);
+                }}
+              >
+                {m}m
+              </button>
+            ))}
+            <input
+              type="number"
+              min={1}
+              max={1440}
+              value={minutesInput}
+              onChange={(e) => setMinutesInput(e.target.value)}
+              aria-label="Shutdown delay in minutes"
+              style={{ width: 78, padding: '6px 8px', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg-elevated)', color: 'var(--text-primary)' }}
+            />
+            <button
+              className="btn btn-primary"
+              disabled={shutdownBusy}
+              onClick={() => void handleScheduleShutdown()}
+            >
+              Schedule
+            </button>
+            <button
+              className="btn"
+              disabled={shutdownBusy}
+              onClick={() => void handleCancelShutdown()}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+        {(scheduledForIso || shutdownMsg) && (
+          <p className="stat-sub" style={{ marginTop: 10, color: scheduledForIso ? 'var(--caution)' : 'var(--text-secondary)' }}>
+            {scheduledForIso
+              ? `Shutdown scheduled for ${new Date(scheduledForIso).toLocaleTimeString()}. `
+              : ''}
+            {shutdownMsg ?? ''}
+          </p>
+        )}
       </div>
     </div>
   );

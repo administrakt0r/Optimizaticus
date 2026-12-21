@@ -95,6 +95,8 @@ export const PolicyProfileSchema = z
   })
   .strict();
 
+export const ShutdownMinutesSchema = z.number().int().min(1).max(1440);
+
 export const PurgeOptionsSchema = z
   .object({
     deleteBackups: z.boolean(),

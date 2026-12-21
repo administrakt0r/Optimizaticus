@@ -17,6 +17,7 @@ import type {
 } from '../core/types';
 import type { PresetDefinition } from '../core/catalog/presets';
 import type { RemediationCandidate } from '../core/policy/policyEngine';
+import type { ShutdownStatus } from '../core/power/shutdownTimer';
 
 const api = {
   getTelemetry: (): Promise<SystemTelemetry> => ipcRenderer.invoke('system:telemetry'),
@@ -47,6 +48,14 @@ const api = {
   listServices: (): Promise<ServiceItem[]> => ipcRenderer.invoke('services:list'),
   serviceAction: (name: string, action: 'start' | 'stop' | 'enable' | 'disable'): Promise<{ ok: boolean; message: string }> =>
     ipcRenderer.invoke('services:action', { name, action }),
+
+  getShutdownStatus: (): Promise<ShutdownStatus> => ipcRenderer.invoke('power:getShutdownStatus'),
+  scheduleShutdown: (
+    minutes: number,
+  ): Promise<{ ok: boolean; scheduledForIso?: string; message: string; status: ShutdownStatus }> =>
+    ipcRenderer.invoke('power:scheduleShutdown', minutes),
+  cancelShutdown: (): Promise<{ ok: boolean; message: string; status: ShutdownStatus }> =>
+    ipcRenderer.invoke('power:cancelShutdown'),
 
   scanCleanup: (): Promise<CleanupTarget[]> => ipcRenderer.invoke('cleanup:scan'),
   executeCleanup: (targets: CleanupTarget[]): Promise<Array<{ id: string; ok: boolean; freedBytes: number; message: string }>> =>
