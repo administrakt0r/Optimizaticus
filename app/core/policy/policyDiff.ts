@@ -120,5 +120,25 @@ export function formatPolicyDiffMarkdown(diff: PolicyDiffSummary): string {
     }
   }
 
+  if (diff.addedDisabledStartups.length > 0 || diff.removedDisabledStartups.length > 0) {
+    lines.push('', '## Disabled Startup Changes', '');
+    for (const name of diff.addedDisabledStartups) {
+      lines.push(`- [+ ADDED] \`${name}\``);
+    }
+    for (const name of diff.removedDisabledStartups) {
+      lines.push(`- [- REMOVED] \`${name}\``);
+    }
+  }
+
+  if (diff.addedDisabledServices.length > 0 || diff.removedDisabledServices.length > 0) {
+    lines.push('', '## Disabled Service Changes', '');
+    for (const name of diff.addedDisabledServices) {
+      lines.push(`- [+ ADDED] \`${name}\``);
+    }
+    for (const name of diff.removedDisabledServices) {
+      lines.push(`- [- REMOVED] \`${name}\``);
+    }
+  }
+
   return `${lines.join('\n')}\n`;
 }
