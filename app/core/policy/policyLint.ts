@@ -52,7 +52,9 @@ const PROTECTED_SERVICES = new Set([
 function findDuplicates(values: string[]): string[] {
   const seen = new Set<string>();
   const duplicates = new Set<string>();
-  for (const v of values) {
+  for (const raw of values) {
+    const v = raw.trim();
+    if (!v) continue;
     if (seen.has(v)) duplicates.add(v);
     seen.add(v);
   }

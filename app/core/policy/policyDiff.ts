@@ -32,8 +32,8 @@ function diffStringLists(before: string[], after: string[]): { added: string[]; 
   const beforeSet = new Set(before);
   const afterSet = new Set(after);
   return {
-    added: after.filter((item) => !beforeSet.has(item)).sort(),
-    removed: before.filter((item) => !afterSet.has(item)).sort(),
+    added: Array.from(afterSet).filter((item) => !beforeSet.has(item)).sort(),
+    removed: Array.from(beforeSet).filter((item) => !afterSet.has(item)).sort(),
   };
 }
 
