@@ -1,4 +1,4 @@
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 import { TWEAK_CATALOG } from '../catalog/tweaksCatalog';
 import type { PolicyProfile, RiskLevel, TweakDefinition } from '../types';
 
