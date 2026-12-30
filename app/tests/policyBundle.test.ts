@@ -115,4 +115,20 @@ describe('policyBundle', () => {
     expect(result.risk).toBe('risky');
     expect(result.errors.length).toBeGreaterThanOrEqual(3);
   });
+
+  it('rejects bundles containing non-string entries in profile arrays without throwing', () => {
+    const bundle = createPolicyBundle(makeProfile(), { catalog: TEST_CATALOG });
+    const malformed = {
+      ...bundle,
+      profile: {
+        ...bundle.profile,
+        enabledTweakIds: ['safe-tweak', 42],
+      },
+    };
+
+    const result = verifyPolicyBundle(malformed);
+    expect(result.valid).toBe(false);
+    expect(result.risk).toBe('risky');
+    expect(result.errors).toContain('Embedded profile fails PolicyProfile schema v1 validation.');
+  });
 });

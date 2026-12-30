@@ -141,12 +141,15 @@ export function verifyPolicyBundle(bundle: unknown): PolicyBundleVerificationRes
   }
 
   const profile = candidate.profile;
+  const isStringArray = (value: unknown): value is string[] =>
+    Array.isArray(value) && value.every((item) => typeof item === 'string');
+
   if (
     profile.schemaVersion !== 1 ||
     typeof profile.name !== 'string' ||
-    !Array.isArray(profile.enabledTweakIds) ||
-    !Array.isArray(profile.disabledStartupNames) ||
-    !Array.isArray(profile.disabledServiceNames)
+    !isStringArray(profile.enabledTweakIds) ||
+    !isStringArray(profile.disabledStartupNames) ||
+    !isStringArray(profile.disabledServiceNames)
   ) {
     errors.push('Embedded profile fails PolicyProfile schema v1 validation.');
     return { valid: false, risk: 'risky', errors, warnings };
