@@ -1,8 +1,12 @@
 {
   "name": "optimizaticus",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Enterprise Cross-Platform PC & Laptop Optimizer, Bulk Uninstaller, and System Maintenance Console",
   "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/administrakt0r/Optimizaticus.git"
+  },
   "main": "dist-electron/electron/main.js",
   "author": "Optimizaticus Team",
   "license": "MIT",
@@ -38,6 +42,11 @@
   "build": {
     "appId": "com.optimizaticus.app",
     "productName": "Optimizaticus",
+    "publish": {
+      "provider": "github",
+      "owner": "administrakt0r",
+      "repo": "Optimizaticus"
+    },
     "directories": {
       "output": "dist-packages",
       "buildResources": "assets"

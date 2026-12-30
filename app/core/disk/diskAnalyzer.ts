@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { isProtectedLargeFilePath } from '../exec/pathGuard';
+import type { LargeFileCategory, LargeFileEntry, LargeFilesScanResult } from '../types';
 
 export interface DiskEntry {
   path: string;
@@ -192,4 +194,140 @@ export async function findDuplicateFiles(
 
   groups.sort((a, b) => b.reclaimableBytes - a.reclaimableBytes);
   return { rootDir, scannedFiles, groups, totalReclaimableBytes, truncated };
+}
+
+const DISK_VM_EXTS = new Set(['.iso', '.img', '.vhdx', '.vhd', '.vmdk', '.vdi', '.qcow2', '.ova', '.ovf']);
+const ARCHIVE_EXTS = new Set(['.zip', '.tar', '.gz', '.tgz', '.xz', '.bz2', '.7z', '.rar', '.zst', '.bak', '.sql']);
+const MODEL_EXTS = new Set(['.gguf', '.safetensors', '.onnx', '.pt', '.pth', '.ckpt', '.oci']);
+const INSTALLER_EXTS = new Set(['.exe', '.msi', '.deb', '.rpm', '.appimage', '.dmg', '.pkg', '.flatpak', '.snap']);
+const LOG_DUMP_EXTS = new Set(['.log', '.dmp', '.mdmp', '.core', '.har', '.pcap', '.pcapng', '.crash']);
+const MEDIA_EXTS = new Set(['.mp4', '.mkv', '.mov', '.avi', '.webm', '.wav', '.flac', '.raw', '.psd']);
+
+const PSEUDO_FS_PREFIXES = ['/proc', '/sys', '/dev', '/run', '/snap'];
+
+export function classifyLargeFileCategory(filePath: string): LargeFileCategory {
+  const lower = filePath.toLowerCase();
+  if (lower.endsWith('.tar.gz') || lower.endsWith('.tar.xz') || lower.endsWith('.tar.bz2') || lower.endsWith('.tar.zst')) {
+    return 'archive';
+  }
+  const ext = path.extname(lower);
+  if (DISK_VM_EXTS.has(ext)) return 'disk_vm';
+  if (ARCHIVE_EXTS.has(ext)) return 'archive';
+  if (MODEL_EXTS.has(ext)) return 'container_model';
+  if (INSTALLER_EXTS.has(ext)) return 'installer';
+  if (LOG_DUMP_EXTS.has(ext)) return 'log_dump';
+  if (MEDIA_EXTS.has(ext)) return 'media';
+  return 'other';
+}
+
+function shouldSkipPseudoFs(dirPath: string): boolean {
+  if (process.platform === 'win32') return false;
+  const norm = path.posix.normalize(dirPath);
+  return PSEUDO_FS_PREFIXES.some((prefix) => norm === prefix || norm.startsWith(`${prefix}/`));
+}
+
+/**
+ * Asynchronously scans a directory tree and returns the largest files sorted
+ * descending by byte size, annotated with category and pathGuard protection flags.
+ */
+export async function findLargestFiles(
+  rootDir: string,
+  options: {
+    limit?: number;
+    minSizeBytes?: number;
+    maxEntries?: number;
+    platform?: NodeJS.Platform;
+    onProgress?: (p: { scannedDirs: number; scannedFiles: number; currentDir: string }) => void;
+  } = {},
+): Promise<LargeFilesScanResult> {
+  const limit = Math.max(1, Math.min(options.limit ?? 100, 500));
+  const minSizeBytes = options.minSizeBytes ?? 25 * 1024 * 1024;
+  const maxEntries = options.maxEntries ?? 250_000;
+  const platform = options.platform ?? process.platform;
+
+  const stack: string[] = [rootDir];
+  const candidates: Array<{ path: string; name: string; sizeBytes: number; modifiedAtMs: number }> = [];
+  let scannedDirs = 0;
+  let scannedFiles = 0;
+  let truncated = false;
+  let lastProgressEmit = 0;
+
+  while (stack.length > 0 && !truncated) {
+    const dir = stack.pop()!;
+    if (shouldSkipPseudoFs(dir)) continue;
+    scannedDirs += 1;
+
+    if (scannedDirs % 150 === 0) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+
+    if (options.onProgress && (scannedDirs - lastProgressEmit >= 40 || scannedDirs === 1)) {
+      lastProgressEmit = scannedDirs;
+      options.onProgress({ scannedDirs, scannedFiles, currentDir: dir });
+    }
+
+    let entries: fs.Dirent[];
+    try {
+      entries = await fs.promises.readdir(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+
+    for (const entry of entries) {
+      if (scannedFiles >= maxEntries) {
+        truncated = true;
+        break;
+      }
+      if (entry.isSymbolicLink()) continue;
+      const full = path.join(dir, entry.name);
+
+      if (entry.isDirectory()) {
+        if (!shouldSkipPseudoFs(full)) {
+          stack.push(full);
+        }
+      } else if (entry.isFile()) {
+        scannedFiles += 1;
+        try {
+          const st = await fs.promises.stat(full);
+          if (st.size >= minSizeBytes) {
+            candidates.push({
+              path: full,
+              name: entry.name,
+              sizeBytes: st.size,
+              modifiedAtMs: st.mtimeMs,
+            });
+            // Keep bounded memory if huge trees have many files above threshold
+            if (candidates.length > limit * 4) {
+              candidates.sort((a, b) => b.sizeBytes - a.sizeBytes);
+              candidates.length = limit * 2;
+            }
+          }
+        } catch {
+          // skip unreadable file
+        }
+      }
+    }
+  }
+
+  candidates.sort((a, b) => b.sizeBytes - a.sizeBytes);
+  const top = candidates.slice(0, limit);
+
+  const files: LargeFileEntry[] = top.map((c) => {
+    const prot = isProtectedLargeFilePath(c.path, platform);
+    return {
+      path: c.path,
+      name: c.name,
+      extension: path.extname(c.name).toLowerCase(),
+      sizeBytes: c.sizeBytes,
+      modifiedAtMs: c.modifiedAtMs,
+      category: classifyLargeFileCategory(c.path),
+      protectedReason: prot.protected ? prot.reason : undefined,
+    };
+  });
+
+  if (options.onProgress) {
+    options.onProgress({ scannedDirs, scannedFiles, currentDir: rootDir });
+  }
+
+  return { rootDir, scannedFiles, scannedDirs, truncated, files };
 }

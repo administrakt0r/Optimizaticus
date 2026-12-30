@@ -16,7 +16,9 @@ import {
   scanBrowserExtensions,
   scanContextMenuEntries,
 } from '../core/browser/browserPlugins';
-import { analyzeDirectoryUsage, findDuplicateFiles } from '../core/disk/diskAnalyzer';
+import { scanProjectBuildArtifacts } from '../core/disk/buildCacheScanner';
+import { purgeContainerTarget, scanContainerRuntimes } from '../core/disk/containerCleaner';
+import { analyzeDirectoryUsage, findDuplicateFiles, findLargestFiles } from '../core/disk/diskAnalyzer';
 import { secureDeleteFile, wipeFreeSpaceBounded } from '../core/disk/secureWipe';
 import { computeHealthCheck } from '../core/health/healthCheck';
 import {
@@ -43,7 +45,7 @@ import {
 } from '../core/catalog/executor';
 import { PRESET_DEFINITIONS } from '../core/catalog/presets';
 import { TWEAK_CATALOG } from '../core/catalog/tweaksCatalog';
-import { validateSafeDeletionPath } from '../core/exec/pathGuard';
+import { isProtectedLargeFilePath, validateSafeDeletionPath } from '../core/exec/pathGuard';
 import { resolveUnixBinary, safeExecFile, terminateAllChildProcesses } from '../core/exec/safeExec';
 import { buildPolicyProfile, evaluatePolicyDrift, planPolicyRemediation } from '../core/policy/policyEngine';
 import { cancelSystemShutdown, scheduleSystemShutdown, type ShutdownStatus } from '../core/power/shutdownTimer';
@@ -52,6 +54,7 @@ import { LinuxAdapter } from '../core/platforms/linuxAdapter';
 import { Win32Adapter } from '../core/platforms/win32Adapter';
 import type {
   CleanupTarget,
+  ContainerCleanupTarget,
   LeftoverItem,
   SoftwareItem,
   StartupItem,
@@ -59,15 +62,22 @@ import type {
 import { deleteVerifiedLeftovers, scanLeftoversForApp } from '../core/uninstaller/leftoverScanner';
 import {
   CleanupTargetSchema,
+  ContainerCleanupTargetArraySchema,
   CreateRestorePointSchema,
+  DeletePathsBatchSchema,
   DeleteRestorePointSchema,
   DriverItemSchema,
+  GitHubUpdateCheckSchema,
+  GitHubUpdateDownloadSchema,
   KillProcessSchema,
   LeftoverItemSchema,
   MaintenanceScheduleSchema,
+  OpenDocUrlSchema,
   PolicyProfileSchema,
   PurgeOptionsSchema,
   SafePathInputSchema,
+  ScanLargestFilesSchema,
+  ScanProjectArtifactsSchema,
   SecureDeleteFileSchema,
   ServiceActionSchema,
   ShutdownMinutesSchema,
@@ -79,7 +89,11 @@ import {
   UpdateCheckInputSchema,
   WipeFreeSpaceSchema,
 } from './ipcSchemas';
-import { checkSignedUpdate } from './updater';
+import {
+  checkGitHubReleaseUpdate,
+  checkSignedUpdate,
+  downloadGitHubReleaseAsset,
+} from './updater';
 
 const adapter: PlatformAdapter = process.platform === 'win32' ? new Win32Adapter() : new LinuxAdapter();
 const auditLogger = new AuditLogger();
@@ -386,12 +400,34 @@ function registerIpcHandlers(): void {
     return { ...res, status: activeShutdownTimer };
   });
 
-  registerSecureHandle('cleanup:scan', () => adapter.scanCleanupTargets());
+  registerSecureHandle('app:getVersion', () => app.getVersion());
+
+  registerSecureHandle('docs:openExternal', async (rawUrl: unknown) => {
+    const url = OpenDocUrlSchema.parse(rawUrl);
+    await shell.openExternal(url);
+    return { ok: true };
+  });
+
+  registerSecureHandle('cleanup:scan', async () => {
+    emitProgress('cleanup-scan', 'running', 'Scanning system, package manager, compiler, and GPU caches...', 30);
+    const items = await adapter.scanCleanupTargets();
+    emitProgress('cleanup-scan', 'completed', `Found ${items.length} cache target(s).`, 100);
+    return items;
+  });
 
   registerSecureHandle('cleanup:execute', async (rawTargets: unknown) => {
-    const targets = z.array(CleanupTargetSchema).min(1).max(30).parse(rawTargets) as CleanupTarget[];
+    const targets = z.array(CleanupTargetSchema).min(1).max(60).parse(rawTargets) as CleanupTarget[];
     const results = [];
-    for (const target of targets) {
+    for (let i = 0; i < targets.length; i++) {
+      const target = targets[i];
+      const pct = Math.round(((i + 1) / targets.length) * 100);
+      emitProgress(
+        'cleanup-exec',
+        'running',
+        `Cleaning ${target.title} (${i + 1}/${targets.length})...`,
+        Math.max(10, pct - 5),
+        `Target: ${target.path}`,
+      );
       const res = await adapter.executeCleanupTarget(target);
       auditLogger.append({
         action: 'cleanup.execute',
@@ -400,9 +436,211 @@ function registerIpcHandlers(): void {
         status: res.ok ? 'success' : 'failed',
         details: `${res.message} (${res.freedBytes} bytes freed)`,
       });
+      emitProgress(
+        'cleanup-exec',
+        res.ok ? 'running' : 'failed',
+        res.ok ? `Cleaned ${target.title}` : `Failed: ${target.title}`,
+        pct,
+        `${res.ok ? 'OK' : 'ERR'}: ${res.message}`,
+      );
       results.push({ id: target.id, ...res });
     }
+    emitProgress('cleanup-exec', 'completed', `Finished cleaning ${targets.length} target(s).`, 100);
     return results;
+  });
+
+  // --- Container Runtimes (Docker, Podman, nerdctl / BuildKit) ---
+  registerSecureHandle('containers:scan', async () => {
+    emitProgress('containers-scan', 'running', 'Inspecting Docker, Podman, and nerdctl/BuildKit storage usage...', 30);
+    const scan = await scanContainerRuntimes(adapter.platform);
+    emitProgress(
+      'containers-scan',
+      'completed',
+      `Detected ${scan.detectedRuntimes.length} container runtime(s) and ${scan.targets.length} item(s).`,
+      100,
+    );
+    return scan;
+  });
+
+  registerSecureHandle('containers:purge', async (rawTargets: unknown) => {
+    const targets = ContainerCleanupTargetArraySchema.parse(rawTargets) as ContainerCleanupTarget[];
+    let totalFreedBytes = 0;
+    const results: Array<{ id: string; ok: boolean; freedBytes: number; message: string; output: string }> = [];
+
+    for (let i = 0; i < targets.length; i++) {
+      const target = targets[i];
+      const pct = Math.round(((i + 1) / targets.length) * 100);
+      emitProgress(
+        'containers-purge',
+        'running',
+        `Purging ${target.title} (${i + 1}/${targets.length})...`,
+        Math.max(10, pct - 5),
+        `$ ${target.commandPreview}`,
+      );
+      const res = await purgeContainerTarget(target);
+      if (res.ok) totalFreedBytes += res.freedBytes;
+      auditLogger.append({
+        action: 'containers.purge',
+        target: target.id,
+        risk: target.risk,
+        status: res.ok ? 'success' : 'failed',
+        details: `${res.message} (${res.freedBytes} bytes freed)`,
+      });
+      if (res.output) {
+        const lastLine = res.output.split(/\r?\n/).slice(-2).join(' | ');
+        emitProgress('containers-purge', 'running', res.message, pct, lastLine);
+      }
+      results.push({ id: target.id, ...res });
+    }
+
+    emitProgress('containers-purge', 'completed', `Container cleanup finished.`, 100);
+    return { freedBytes: totalFreedBytes, results };
+  });
+
+  // --- Project Build Artifacts ---
+  registerSecureHandle('cleanup:scanProjectArtifacts', async (rawInput: unknown) => {
+    const input = ScanProjectArtifactsSchema.parse(rawInput);
+    emitProgress('artifacts-scan', 'running', `Scanning project build artifacts in ${input.rootDir}...`, 15);
+    const items = await scanProjectBuildArtifacts(input.rootDir, input.maxDepth ?? 4, (p) => {
+      emitProgress(
+        'artifacts-scan',
+        'running',
+        `Scanned ${p.scannedDirs} folders — found ${p.foundCount} build artifact(s)...`,
+        Math.min(92, 15 + Math.round(p.scannedDirs / 20)),
+        p.currentDir,
+      );
+    });
+    emitProgress('artifacts-scan', 'completed', `Found ${items.length} project build artifact folder(s).`, 100);
+    return items;
+  });
+
+  registerSecureHandle('cleanup:removeProjectArtifacts', async (rawInput: unknown) => {
+    const input = DeletePathsBatchSchema.parse(rawInput);
+    let removedCount = 0;
+    let freedBytes = 0;
+    const failures: Array<{ path: string; reason: string }> = [];
+
+    for (let i = 0; i < input.paths.length; i++) {
+      const targetPath = input.paths[i];
+      const pct = Math.round(((i + 1) / input.paths.length) * 100);
+      emitProgress(
+        'artifacts-remove',
+        'running',
+        `${input.mode === 'trash' ? 'Moving to Trash' : 'Deleting'} (${i + 1}/${input.paths.length})...`,
+        pct,
+        targetPath,
+      );
+
+      const check = validateSafeDeletionPath(targetPath, adapter.platform);
+      if (!check.allowed || !check.canonicalPath) {
+        failures.push({ path: targetPath, reason: check.reason || 'Blocked by pathGuard' });
+        auditLogger.append({
+          action: 'artifacts.remove',
+          target: targetPath,
+          risk: 'caution',
+          status: 'blocked',
+          details: check.reason || 'Blocked by pathGuard',
+        });
+        continue;
+      }
+
+      let sizeBefore = 0;
+      try {
+        const st = fs.statSync(check.canonicalPath);
+        if (st.isFile()) sizeBefore = st.size;
+      } catch {
+        // ignore
+      }
+
+      try {
+        if (input.mode === 'trash') {
+          await shell.trashItem(check.canonicalPath);
+        } else {
+          fs.rmSync(check.canonicalPath, { recursive: true, force: true });
+        }
+        removedCount += 1;
+        freedBytes += sizeBefore;
+        auditLogger.append({
+          action: input.mode === 'trash' ? 'artifacts.trash' : 'artifacts.delete',
+          target: check.canonicalPath,
+          risk: input.mode === 'trash' ? 'safe' : 'caution',
+          status: 'success',
+          details: `${input.mode === 'trash' ? 'Moved to Trash' : 'Permanently removed'} project artifact`,
+        });
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err);
+        failures.push({ path: targetPath, reason });
+        auditLogger.append({
+          action: 'artifacts.remove',
+          target: targetPath,
+          risk: 'caution',
+          status: 'failed',
+          details: reason,
+        });
+      }
+    }
+
+    emitProgress('artifacts-remove', 'completed', `Removed ${removedCount} artifact folder(s).`, 100);
+    return { removedCount, freedBytes, failures };
+  });
+
+  // --- Public GitHub Releases Updater ---
+  registerSecureHandle('updates:checkGitHub', async (rawInput: unknown) => {
+    const input = GitHubUpdateCheckSchema.parse(rawInput ?? {});
+    emitProgress('update-check', 'running', 'Checking public GitHub Releases for Optimizaticus...', 40);
+    const res = await checkGitHubReleaseUpdate(
+      app.getVersion(),
+      input.repo,
+      input.includePrerelease ?? false,
+      adapter.platform,
+    );
+    emitProgress(
+      'update-check',
+      res.error ? 'failed' : 'completed',
+      res.error || (res.updateAvailable ? `Update v${res.latestVersion} available!` : `Up to date (v${res.currentVersion}).`),
+      100,
+    );
+    return res;
+  });
+
+  registerSecureHandle('updates:downloadGitHub', async (rawInput: unknown) => {
+    const input = GitHubUpdateDownloadSchema.parse(rawInput);
+    const destDir = path.join(app.getPath('downloads'), 'Optimizaticus-Updates');
+    emitProgress('update-download', 'running', `Downloading ${input.fileName}...`, 5, `Saving to ${destDir}`);
+
+    const res = await downloadGitHubReleaseAsset(
+      {
+        downloadUrl: input.downloadUrl,
+        destDir,
+        fileName: input.fileName,
+        expectedSha256: input.expectedSha256,
+      },
+      (p) => {
+        emitProgress(
+          'update-download',
+          'running',
+          `Downloading ${input.fileName} (${p.percent}%)...`,
+          p.percent,
+        );
+      },
+    );
+
+    auditLogger.append({
+      action: 'updates.download_github',
+      target: input.fileName,
+      risk: 'safe',
+      status: res.ok ? 'success' : 'failed',
+      details: res.message,
+    });
+
+    emitProgress(
+      'update-download',
+      res.ok ? 'completed' : 'failed',
+      res.message,
+      res.ok ? 100 : 0,
+      res.sha256 ? `SHA-256: ${res.sha256}` : undefined,
+    );
+    return res;
   });
 
   registerSecureHandle('repair:run', async (rawOp: unknown) => {
@@ -702,6 +940,106 @@ function registerIpcHandlers(): void {
     const dir = SafePathInputSchema.parse(rawDir || os.homedir());
     return findDuplicateFiles(dir);
   });
+  registerSecureHandle('disk:findLargestFiles', async (rawInput: unknown) => {
+    const input = ScanLargestFilesSchema.parse(rawInput);
+    const minSizeBytes = Math.round((input.minSizeMb ?? 25) * 1024 * 1024);
+    emitProgress('largest-files', 'running', `Scanning largest files in ${input.rootDir}...`, 10);
+    const res = await findLargestFiles(input.rootDir, {
+      limit: input.limit ?? 100,
+      minSizeBytes,
+      platform: adapter.platform,
+      onProgress: (p) => {
+        emitProgress(
+          'largest-files',
+          'running',
+          `Scanned ${p.scannedFiles.toLocaleString()} files across ${p.scannedDirs.toLocaleString()} dirs...`,
+          Math.min(92, 10 + Math.round((p.scannedFiles / 250_000) * 82)),
+          p.currentDir,
+        );
+      },
+    });
+    emitProgress('largest-files', 'completed', `Found ${res.files.length} large file(s).`, 100);
+    return res;
+  });
+
+  registerSecureHandle('disk:deleteFilesBatch', async (rawInput: unknown) => {
+    const input = DeletePathsBatchSchema.parse(rawInput);
+    let removedCount = 0;
+    let freedBytes = 0;
+    const failures: Array<{ path: string; reason: string }> = [];
+
+    for (let i = 0; i < input.paths.length; i++) {
+      const filePath = input.paths[i];
+      const pct = Math.round(((i + 1) / input.paths.length) * 100);
+      emitProgress(
+        'files-delete',
+        'running',
+        `${input.mode === 'trash' ? 'Moving to Trash' : 'Deleting'} (${i + 1}/${input.paths.length})...`,
+        pct,
+        filePath,
+      );
+
+      const prot = isProtectedLargeFilePath(filePath, adapter.platform);
+      if (prot.protected) {
+        failures.push({ path: filePath, reason: prot.reason || 'Protected path' });
+        auditLogger.append({
+          action: 'disk.delete_large_file',
+          target: filePath,
+          risk: 'risky',
+          status: 'blocked',
+          details: prot.reason || 'Protected path',
+        });
+        continue;
+      }
+
+      let sizeBefore = 0;
+      try {
+        sizeBefore = fs.statSync(filePath).size;
+      } catch {
+        // ignore missing size
+      }
+
+      try {
+        if (input.mode === 'trash') {
+          await shell.trashItem(filePath);
+        } else {
+          fs.rmSync(filePath, { force: true });
+        }
+        removedCount += 1;
+        freedBytes += sizeBefore;
+        auditLogger.append({
+          action: input.mode === 'trash' ? 'disk.trash_large_file' : 'disk.delete_large_file',
+          target: filePath,
+          risk: input.mode === 'trash' ? 'caution' : 'risky',
+          status: 'success',
+          details: `${input.mode === 'trash' ? 'Moved to Trash' : 'Permanently deleted'} (${sizeBefore} bytes)`,
+        });
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err);
+        failures.push({ path: filePath, reason });
+        auditLogger.append({
+          action: 'disk.delete_large_file',
+          target: filePath,
+          risk: 'caution',
+          status: 'failed',
+          details: reason,
+        });
+      }
+    }
+
+    emitProgress('files-delete', 'completed', `Processed ${input.paths.length} file(s); removed ${removedCount}.`, 100);
+    return { removedCount, freedBytes, failures };
+  });
+
+  registerSecureHandle('disk:revealInFolder', (rawPath: unknown) => {
+    const targetPath = SafePathInputSchema.parse(rawPath);
+    if (!fs.existsSync(targetPath)) {
+      return { ok: false, message: 'Path no longer exists on disk.' };
+    }
+    shell.showItemInFolder(targetPath);
+    return { ok: true, message: 'Revealed in file manager.' };
+  });
+
   registerSecureHandle('disk:trashFile', async (rawPath: unknown) => {
     const filePath = SafePathInputSchema.parse(rawPath);
     try {

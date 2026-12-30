@@ -116,6 +116,14 @@ export interface ServiceItem {
   risk: RiskLevel;
 }
 
+export type CleanupCategory =
+  | 'system'
+  | 'package_manager'
+  | 'dev_cache'
+  | 'toolchain'
+  | 'shader_gpu'
+  | 'logs';
+
 export interface CleanupTarget {
   id: string;
   title: string;
@@ -124,6 +132,132 @@ export interface CleanupTarget {
   sizeBytes: number;
   risk: RiskLevel;
   requiresAdmin: boolean;
+  category?: CleanupCategory;
+  explanation?: string;
+  commandBacked?: boolean;
+  docId?: string;
+}
+
+export type ContainerRuntimeId = 'docker' | 'podman' | 'nerdctl';
+
+export type ContainerCleanupKind =
+  | 'build_cache'
+  | 'build_cache_all'
+  | 'dangling_images'
+  | 'unused_images'
+  | 'stopped_containers'
+  | 'unused_volumes'
+  | 'unused_networks'
+  | 'storage_info';
+
+export interface ContainerCleanupTarget {
+  id: string;
+  runtime: ContainerRuntimeId;
+  kind: ContainerCleanupKind;
+  title: string;
+  description: string;
+  totalCount: number;
+  totalBytes: number;
+  reclaimableBytes: number;
+  risk: RiskLevel;
+  canPurge: boolean;
+  commandPreview: string;
+}
+
+export interface ContainerRuntimeStatus {
+  runtime: ContainerRuntimeId;
+  version: string;
+  daemonRunning: boolean;
+  note?: string;
+}
+
+export interface ContainerScanResult {
+  detectedRuntimes: ContainerRuntimeStatus[];
+  targets: ContainerCleanupTarget[];
+}
+
+export interface ProjectArtifactItem {
+  id: string;
+  path: string;
+  projectName: string;
+  projectRoot: string;
+  artifactType: string;
+  manifestFile: string;
+  sizeBytes: number;
+  modifiedAtMs: number;
+  staleDays: number;
+  risk: RiskLevel;
+}
+
+export type LargeFileCategory =
+  | 'disk_vm'
+  | 'archive'
+  | 'container_model'
+  | 'installer'
+  | 'log_dump'
+  | 'media'
+  | 'other';
+
+export interface LargeFileEntry {
+  path: string;
+  name: string;
+  extension: string;
+  sizeBytes: number;
+  modifiedAtMs: number;
+  category: LargeFileCategory;
+  protectedReason?: string;
+}
+
+export interface LargeFilesScanResult {
+  rootDir: string;
+  scannedFiles: number;
+  scannedDirs: number;
+  truncated: boolean;
+  files: LargeFileEntry[];
+}
+
+export interface GitHubReleaseAssetInfo {
+  name: string;
+  sizeBytes: number;
+  downloadUrl: string;
+  sha256?: string;
+  contentType?: string;
+}
+
+export interface GitHubUpdateCheckResult {
+  currentVersion: string;
+  latestVersion: string;
+  updateAvailable: boolean;
+  repo: string;
+  releaseName?: string;
+  releaseNotes?: string;
+  publishedAt?: string;
+  releasePageUrl?: string;
+  recommendedAsset?: GitHubReleaseAssetInfo;
+  assets: GitHubReleaseAssetInfo[];
+  error?: string;
+}
+
+export interface UpdateDownloadResult {
+  ok: boolean;
+  filePath?: string;
+  sha256?: string;
+  sha256Verified?: boolean;
+  bytesDownloaded?: number;
+  message: string;
+}
+
+export interface FeatureDocEntry {
+  id: string;
+  title: string;
+  section: string;
+  shortSummary: string;
+  whatItDoes: string;
+  howItWorksLinux: string;
+  howItWorksWindows: string;
+  safetyNotes: string;
+  riskLevel: RiskLevel | 'info';
+  githubUrl: string;
 }
 
 export interface SnapshotRecord {

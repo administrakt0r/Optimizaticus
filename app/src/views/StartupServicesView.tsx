@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import type { ServiceItem, StartupItem } from '@core/types';
+import { DocHelpButton } from '../components/FeatureGuideModal';
 import { RiskBadge } from '../components/SharedComponents';
 
 export const StartupServicesView: React.FC<{
@@ -53,7 +54,8 @@ export const StartupServicesView: React.FC<{
             Select and toggle login autostart entries or inspect system services with protected OS locks.
           </p>
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <DocHelpButton docId="startup-services" />
           <button className={`btn ${subTab === 'startup' ? 'btn-primary' : ''}`} onClick={() => setSubTab('startup')}>
             Autostart Apps ({startupItems.length})
           </button>

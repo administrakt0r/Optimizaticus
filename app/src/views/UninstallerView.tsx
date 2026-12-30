@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import type { LeftoverItem, SoftwareItem } from '@core/types';
+import { DocHelpButton } from '../components/FeatureGuideModal';
+import { useOperation } from '../components/OperationModal';
 import { formatBytes, RiskBadge } from '../components/SharedComponents';
 
 export const UninstallerView: React.FC<{
@@ -9,6 +11,7 @@ export const UninstallerView: React.FC<{
   onRefresh: () => void;
   onNotify: (msg: string) => void;
 }> = ({ software, loading, onRefresh, onNotify }) => {
+  const { runWithModal } = useOperation();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState('');
   const [sourceFilter, setSourceFilter] = useState('all');
@@ -40,15 +43,25 @@ export const UninstallerView: React.FC<{
     if (targets.length === 0) return;
     setBusy(true);
     try {
-      const res = await window.optimizaticus.uninstallBatch(targets);
-      const okCount = res.results.filter((r) => r.ok).length;
-      setSelectedIds(new Set());
-      onRefresh();
-      if (res.leftovers.length > 0) {
-        setLeftovers(res.leftovers);
-        setSelectedLeftoverIds(new Set(res.leftovers.filter((l) => l.safeToDelete).map((l) => l.id)));
-      }
-      onNotify(`Batch uninstall finished: ${okCount}/${targets.length} removed (Snapshot ${res.snapshotId}).`);
+      await runWithModal(
+        {
+          title: `Uninstalling ${targets.length} Program(s)`,
+          explanation:
+            'Running each selected package’s native uninstaller sequentially and scanning for orphaned leftovers afterwards.',
+          safetyNote: 'Protected core OS packages are locked against removal.',
+        },
+        async () => {
+          const res = await window.optimizaticus.uninstallBatch(targets);
+          const okCount = res.results.filter((r) => r.ok).length;
+          setSelectedIds(new Set());
+          onRefresh();
+          if (res.leftovers.length > 0) {
+            setLeftovers(res.leftovers);
+            setSelectedLeftoverIds(new Set(res.leftovers.filter((l) => l.safeToDelete).map((l) => l.id)));
+          }
+          onNotify(`Batch uninstall finished: ${okCount}/${targets.length} removed (Snapshot ${res.snapshotId}).`);
+        },
+      );
     } finally {
       setBusy(false);
     }
@@ -71,9 +84,12 @@ export const UninstallerView: React.FC<{
             Multi-source discovery with Protected OS blocklists, sequential batch removal, and verified leftover cleanup.
           </p>
         </div>
-        <button className="btn" onClick={onRefresh} disabled={loading}>
-          {loading ? 'Scanning...' : 'Rescan Software'}
-        </button>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <DocHelpButton docId="uninstaller-leftovers" />
+          <button className="btn" onClick={onRefresh} disabled={loading}>
+            {loading ? 'Scanning...' : 'Rescan Software'}
+          </button>
+        </div>
       </div>
 
       <div className="toolbar">

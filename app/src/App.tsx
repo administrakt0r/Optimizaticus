@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   ArchiveRestore,
+  BookOpen,
   Download,
   FileCheck2,
   HardDrive,
@@ -36,6 +37,9 @@ import { UpdatesSettingsView } from './views/UpdatesSettingsView';
 import { ProcessSecurityView } from './views/ProcessSecurityView';
 import { DriversUpdatesView } from './views/DriversUpdatesView';
 import { SystemToolsView } from './views/SystemToolsView';
+import { DocsView } from './views/DocsView';
+import { DocsProvider } from './components/FeatureGuideModal';
+import { OperationProvider } from './components/OperationModal';
 
 type TabId =
   | 'overview'
@@ -48,6 +52,7 @@ type TabId =
   | 'repair'
   | 'backups'
   | 'audit'
+  | 'docs'
   | 'settings';
 
 export const App: React.FC = () => {
@@ -62,6 +67,7 @@ export const App: React.FC = () => {
   });
   const [toast, setToast] = useState<string | null>(null);
   const [progress, setProgress] = useState<ExecutionProgressEvent | null>(null);
+  const [appVersion, setAppVersion] = useState('1.1.0');
 
   const [telemetry, setTelemetry] = useState<SystemTelemetry | null>(null);
   const [tweaks, setTweaks] = useState<TweakState[]>([]);
@@ -131,6 +137,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     void loadOverview();
+    void window.optimizaticus.getAppVersion?.().then((v) => v && setAppVersion(v)).catch(() => undefined);
     const unsub = window.optimizaticus.onProgress((evt) => {
       setProgress(evt);
       if (evt.stage === 'completed' || evt.stage === 'failed') {
@@ -168,22 +175,25 @@ export const App: React.FC = () => {
     { id: 'tweaks', label: 'System Tweaks', icon: <SlidersHorizontal size={16} /> },
     { id: 'uninstaller', label: 'Bulk Uninstaller', icon: <Trash2 size={16} /> },
     { id: 'startup', label: 'Startup & Services', icon: <Power size={16} /> },
-    { id: 'repair', label: 'Repair & Cleaner', icon: <HardDriveDownload size={16} /> },
+    { id: 'repair', label: 'Storage & Caches', icon: <HardDriveDownload size={16} /> },
     { id: 'backups', label: 'Backups & Rollback', icon: <ArchiveRestore size={16} /> },
     { id: 'audit', label: 'Audit & Compliance', icon: <FileCheck2 size={16} /> },
+    { id: 'docs', label: 'Docs & Guides', icon: <BookOpen size={16} /> },
     { id: 'settings', label: 'Updates & Settings', icon: <Settings size={16} /> },
   ];
 
   return (
-    <div className="app-shell">
-      <aside className="sidebar">
-        <div className="brand-header">
-          <div className="brand-mark">OP</div>
-          <div>
-            <div className="brand-title">Optimizaticus</div>
-            <div className="brand-sub">Enterprise Optimizer v1.0</div>
-          </div>
-        </div>
+    <DocsProvider>
+      <OperationProvider>
+        <div className="app-shell">
+          <aside className="sidebar">
+            <div className="brand-header">
+              <div className="brand-mark">OP</div>
+              <div>
+                <div className="brand-title">Optimizaticus</div>
+                <div className="brand-sub">Enterprise Optimizer v{appVersion}</div>
+              </div>
+            </div>
 
         {navItems.map((item) => (
           <button
@@ -217,6 +227,22 @@ export const App: React.FC = () => {
                 {toast}
               </div>
             )}
+            <button
+              className="btn"
+              onClick={() => setTab('docs')}
+              title="Open Feature Documentation & Guides"
+            >
+              <BookOpen size={14} />
+              <span>Docs</span>
+            </button>
+            <button
+              className="btn"
+              onClick={() => setTab('settings')}
+              title="Check for Optimizaticus updates on GitHub"
+            >
+              <Download size={14} />
+              <span>v{appVersion}</span>
+            </button>
             <button
               className="btn"
               onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
@@ -271,6 +297,7 @@ export const App: React.FC = () => {
           {tab === 'audit' && (
             <AuditComplianceView entries={auditEntries} onRefresh={loadAudit} onNotify={notify} />
           )}
+          {tab === 'docs' && <DocsView />}
           {tab === 'settings' && (
             <UpdatesSettingsView
               theme={theme}
@@ -281,5 +308,7 @@ export const App: React.FC = () => {
         </div>
       </main>
     </div>
+      </OperationProvider>
+    </DocsProvider>
   );
 };

@@ -1,6 +1,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
+import { scanDeveloperAndSystemCaches } from '../disk/buildCacheScanner';
 import { getSafeDirectorySizeBytes, validateSafeDeletionPath } from '../exec/pathGuard';
 import { safeExecFile, safeSpawnStream } from '../exec/safeExec';
 import type {
@@ -308,18 +309,7 @@ switch ($in.action) {
   }
 
   async scanCleanupTargets(): Promise<CleanupTarget[]> {
-    const tempDir = os.tmpdir();
-    return [
-      {
-        id: 'win.user_temp',
-        title: 'User Temporary Files',
-        description: 'Temporary files in %TEMP%',
-        path: tempDir,
-        sizeBytes: fs.existsSync(tempDir) ? getSafeDirectorySizeBytes(tempDir) : 0,
-        risk: 'safe',
-        requiresAdmin: false,
-      },
-    ];
+    return scanDeveloperAndSystemCaches('win32');
   }
 
   async executeCleanupTarget(target: CleanupTarget): Promise<{ ok: boolean; freedBytes: number; message: string }> {
@@ -327,13 +317,16 @@ switch ($in.action) {
     if (!check.allowed || !check.canonicalPath) {
       return { ok: false, freedBytes: 0, message: check.reason || 'Blocked' };
     }
-    const before = getSafeDirectorySizeBytes(check.canonicalPath);
+    if (!fs.existsSync(check.canonicalPath)) {
+      return { ok: true, freedBytes: 0, message: 'Already clean' };
+    }
+    const before = getSafeDirectorySizeBytes(check.canonicalPath, 5);
     for (const entry of fs.readdirSync(check.canonicalPath, { withFileTypes: true })) {
       if (entry.isSymbolicLink()) continue;
       try {
         fs.rmSync(path.join(check.canonicalPath, entry.name), { recursive: true, force: true });
       } catch {
-        // skip in-use temp files
+        // skip in-use temp/cache files
       }
     }
     return { ok: true, freedBytes: before, message: `Cleaned ${target.title}` };

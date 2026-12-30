@@ -1,32 +1,53 @@
 # Optimizaticus
 
-Enterprise cross-platform (**Windows & Linux**) PC/laptop optimizer, BCU-style bulk program uninstaller, selectable autostart & services manager, and system maintenance console.
+**Optimizaticus** is a cross-platform desktop system optimizer, container & build cache cleaner, large-file analyzer, bulk uninstaller, and maintenance console for **Linux** and **Windows**.
 
-## Root Folder Layout
-- `launchWindows.exe` — Native Windows x64 launcher (bootstraps dependencies or starts packaged binary)
-- `launchLinux` — POSIX Linux launcher (auto-bootstraps on first run, `--install-menu` supported)
-- `launchLinux.desktop` — Double-clickable Freedesktop shortcut
-- `app/` — Modular TypeScript/Electron application, core OS adapters, security guards, tests, and build/purge scripts
+> **Downloads & Releases:** https://github.com/administrakt0r/Optimizaticus/releases  
+> **Full Feature Manual:** [docs/FEATURES.md](./docs/FEATURES.md)
 
-## Security & Safety Guarantees
-- **Zero shell interpolation**: All OS commands execute via `execFile`/`spawn` with `shell: false` and explicit argument arrays.
-- **No remote script execution**: Never runs `curl | bash` or `irm | iex`.
-- **Automatic Backups & Risk Tiers**: `SAFE`, `CAUTION`, and `RISKY` classifications with pre-flight Dry-Run diffs and automatic SHA-256 backup snapshots.
-- **Tamper-Evident Audit Log**: Hash-chained `audit.jsonl` with built-in integrity verification.
-- **Signed Updates**: HTTPS-only manifest check verified with Ed25519 signatures and SHA-256 digests.
-- **Scheduled Shutdown Timer**: Turn off the PC automatically after 1–1440 minutes using native OS scheduling (`shutdown -h +N` / `pkexec` on non-root Linux, `shutdown.exe /s /t N` on Windows) with one-click cancel and audit logging.
-- **Process Security Inspector**: Scans running processes locally for suspicious staging paths, deleted binaries, masquerading Windows system names, encoded commands, reverse shells, cryptominer signatures, and CPU/RAM spikes.
-- **Full Health Check, Software & Driver Updater**: Unified health score with actionable fixes, software updates (`apt`, `flatpak`, `snap`, `winget`), and driver/firmware checks (`ubuntu-drivers`, `fwupdmgr`, `lspci`, Windows PnP / Windows Update).
-- **Disk Analyzer, Duplicate Finder & Secure Wipe**: Space usage breakdown, SHA-256 duplicate finder (moves duplicates to OS Trash), 1-pass zero / 3-pass zero-random-zero secure file shredder (protected by `pathGuard`), and bounded free-space wiper (1–4096 MB).
-- **Browser Extensions, Context Menus & Auto-Clean Reminders**: Inspects Chromium/Firefox extensions and user context-menu entries, configures launch-time automatic cleaning & reminders (zero background daemon), and manages OS restore points (Windows VSS, Timeshift, Snapper).
-- **Light Mode Default & One-Click Speed Up**: Clean light-mode UI with top-bar Light/Dark toggle and an animated **Speed Up System Now** hero card.
-- **Complete Self-Purge**: Built-in **Uninstall & Purge Optimizaticus** removes all application files, caches, shortcuts, and registry keys.
+## Key Features
 
-## Development & Verification
+- **Docker, Podman & BuildKit Cleaner** ([Docs](./docs/FEATURES.md#container-cleaner)) — Inspect real container disk usage (`system df`), safely purge unused BuildKit build caches, dangling `<none>` images, stopped containers, unused networks, and (with explicit opt-in) unused images or volumes. Detects Windows WSL2 Docker VHDX footprint and rootless Podman storage.
+- **Developer & Build Tool Caches** ([Docs](./docs/FEATURES.md#dev-build-caches)) — Clean `npm`, `pnpm`, `Yarn`, `Bun`, `pip`, `uv`, `Poetry`, `Cargo`, `Go`, `Gradle`, `Maven`, `NuGet`, `Composer`, `ccache`/`sccache`, `Electron`, `Playwright`, `Cypress`, unused Flatpak runtimes, and GPU shader caches.
+- **Project Build Artifacts Scanner** ([Docs](./docs/FEATURES.md#project-build-artifacts)) — Discover stale `node_modules`, Rust/Maven `target`, `.next`, `dist`, `build`, `__pycache__`, and `.venv` folders with sibling manifest verification before flagging generic directory names.
+- **Largest Files on Disk Scanner** ([Docs](./docs/FEATURES.md#largest-files-scanner)) — Asynchronously rank and filter the largest individual files on disk by category (*Disk/VM Images*, *Archives*, *Containers & AI Models*, *Installers*, *Logs/Dumps*, *Media*) with Reveal in Folder, Move to Trash (safe default), and `pathGuard`-protected deletion.
+- **System Caches, OS Repair & TRIM** ([Docs](./docs/FEATURES.md#repair-system-caches)) — Clean temp files, thumbnails, crash dumps, APT archives, and systemd journals (>7 days); run `dpkg --audit`, `fstrim -av`, `SFC /scannow`, and `DISM /RestoreHealth`.
+- **Unified Loading Modal & Offline Feature Guides** — Every heavy scan, purge, or download opens a native HTML `<dialog>` progress modal with live logs, elapsed timer, and plain-English explanation of what is happening. Every feature includes contextual **`? How this works`** links synced with [`docs/FEATURES.md`](./docs/FEATURES.md).
+- **Public GitHub Releases Updater** ([Docs](./docs/FEATURES.md#github-updates)) — Check for new Optimizaticus versions directly from this public repository and download platform installers (`.AppImage`/`.deb`, `.exe`/`.msi`) with automatic SHA-256 verification.
+- **Additional System Suites** — [System Tweaks & Presets](./docs/FEATURES.md#system-tweaks), [Bulk Uninstaller](./docs/FEATURES.md#uninstaller-leftovers), [Startup & Services](./docs/FEATURES.md#startup-services), [Folder Space & Duplicates](./docs/FEATURES.md#disk-usage-duplicates), [Secure Wipe](./docs/FEATURES.md#secure-wipe), [Processes & Network Audit](./docs/FEATURES.md#process-network-security), and [Backups & Tamper-Evident Audit Log](./docs/FEATURES.md#backups-audit).
+
+## Security Architecture
+
+- **Strict Renderer CSP** (`connect-src 'none'`) — All network access (GitHub update checks & verified asset downloads) runs strictly inside Electron’s main process over TLS 1.2+.
+- **Argv-Only Process Execution** — External commands (`docker`, `podman`, `nerdctl`, `journalctl`, `flatpak`, `apt-get`, etc.) use `execFile`/`spawn` with `shell: false` and hardcoded argument arrays.
+- **`pathGuard` Safety Boundaries** — Blocks OS system roots, symlinks, `..` traversal, UNC paths, swap/hibernation files, `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.kube`, keyrings, and Optimizaticus data directories.
+- **SHA-256 Verified Downloads & Audit Chain** — Downloaded release installers are verified against GitHub digests or `SHA256SUMS.txt` before saving, and maintenance actions are logged in a SHA-256 hash-chained audit log.
+
+## Quick Launch & Development
+
+### Run Prebuilt Launcher
+- **Linux:** `./launchLinux`
+- **Windows:** `launchWindows.exe`
+
+### Build & Test From Source
 ```bash
 cd app
 npm install
 npm run typecheck
 npm test
 npm run build
+npm start
 ```
+
+### Packaging Installers
+```bash
+cd app
+npm run package:linux   # Produces AppImage + deb in app/dist-packages/
+npm run package:win     # Produces NSIS + portable .exe in app/dist-packages/
+```
+
+Releases are built and published automatically via [`.github/workflows/release.yml`](./.github/workflows/release.yml) when pushing `v*` tags.
+
+## License
+
+MIT

@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import type { DryRunChange, PresetId, RiskLevel, TweakState } from '@core/types';
 import type { PresetDefinition } from '@core/catalog/presets';
+import { DocHelpButton } from '../components/FeatureGuideModal';
+import { useOperation } from '../components/OperationModal';
 import { DryRunModal, RiskBadge } from '../components/SharedComponents';
 
 export const TweaksView: React.FC<{
@@ -9,6 +11,7 @@ export const TweaksView: React.FC<{
   onRefresh: () => void;
   onApplied: (msg: string) => void;
 }> = ({ tweaks, presets, onRefresh, onApplied }) => {
+  const { runWithModal } = useOperation();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState<string>('all');
@@ -51,12 +54,23 @@ export const TweaksView: React.FC<{
     if (selected.size === 0) return;
     setBusy(true);
     try {
-      const res = await window.optimizaticus.applyTweaks([...selected]);
-      const okCount = res.results.filter((r) => r.ok).length;
-      setDryRunChanges(null);
-      setSelected(new Set());
-      onRefresh();
-      onApplied(`Snapshot ${res.snapshotId} saved. Applied ${okCount}/${res.results.length} tweaks.`);
+      await runWithModal(
+        {
+          title: `Applying ${selected.size} System Tweak(s)`,
+          explanation:
+            'Capturing an automatic baseline snapshot for rollback before applying your selected deterministic tweaks.',
+          safetyNote: 'You can restore this snapshot anytime from Backups & Rollback.',
+          initialStage: 'snapshot',
+        },
+        async () => {
+          const res = await window.optimizaticus.applyTweaks([...selected]);
+          const okCount = res.results.filter((r) => r.ok).length;
+          setDryRunChanges(null);
+          setSelected(new Set());
+          onRefresh();
+          onApplied(`Snapshot ${res.snapshotId} saved. Applied ${okCount}/${res.results.length} tweaks.`);
+        },
+      );
     } finally {
       setBusy(false);
     }
@@ -71,6 +85,7 @@ export const TweaksView: React.FC<{
             Deterministic, reversible optimizations with explicit risk disclosure and automatic pre-change snapshots.
           </p>
         </div>
+        <DocHelpButton docId="system-tweaks" />
       </div>
 
       <div className="card" style={{ marginBottom: 14 }}>

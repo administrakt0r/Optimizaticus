@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { scanDeveloperAndSystemCaches } from '../disk/buildCacheScanner';
 import { getSafeDirectorySizeBytes, validateSafeDeletionPath } from '../exec/pathGuard';
 import { commandExists, safeExecFile, safeSpawnStream } from '../exec/safeExec';
 import type {
@@ -512,52 +513,29 @@ export class LinuxAdapter implements PlatformAdapter {
   }
 
   async scanCleanupTargets(): Promise<CleanupTarget[]> {
-    const home = os.homedir();
-    const candidates: Omit<CleanupTarget, 'sizeBytes'>[] = [
-      {
-        id: 'linux.thumbnails',
-        title: 'User Thumbnail Cache',
-        description: 'Cached desktop file manager thumbnails (~/.cache/thumbnails)',
-        path: path.join(home, '.cache', 'thumbnails'),
-        risk: 'safe',
-        requiresAdmin: false,
-      },
-      {
-        id: 'linux.pip_cache',
-        title: 'Python pip Cache',
-        description: 'Downloaded wheel/source archive cache (~/.cache/pip)',
-        path: path.join(home, '.cache', 'pip'),
-        risk: 'safe',
-        requiresAdmin: false,
-      },
-      {
-        id: 'linux.npm_cache',
-        title: 'npm Package Cache',
-        description: 'Cached npm tarballs (~/.npm/_cacache)',
-        path: path.join(home, '.npm', '_cacache'),
-        risk: 'safe',
-        requiresAdmin: false,
-      },
-      {
-        id: 'linux.apt_archives',
-        title: 'APT Package Archives',
-        description: 'Cached .deb installers in /var/cache/apt/archives',
-        path: '/var/cache/apt/archives',
-        risk: 'safe',
-        requiresAdmin: true,
-      },
-    ];
-
-    return candidates.map((c) => ({
-      ...c,
-      sizeBytes: fs.existsSync(c.path) ? getSafeDirectorySizeBytes(c.path) : 0,
-    }));
+    return scanDeveloperAndSystemCaches('linux');
   }
 
   async executeCleanupTarget(target: CleanupTarget): Promise<{ ok: boolean; freedBytes: number; message: string }> {
     if (target.id === 'linux.apt_archives') {
       const res = await this.runPrivileged('apt-get', ['clean']);
       return { ok: res.ok, freedBytes: res.ok ? target.sizeBytes : 0, message: res.ok ? 'Cleaned APT archive cache' : res.stderr };
+    }
+    if (target.id === 'linux.systemd_journal') {
+      const res = await this.runPrivileged('journalctl', ['--vacuum-time=7d']);
+      return {
+        ok: res.ok,
+        freedBytes: res.ok ? Math.round(target.sizeBytes * 0.5) : 0,
+        message: res.ok ? 'Vacuumed systemd journal logs older than 7 days' : res.stderr,
+      };
+    }
+    if (target.id === 'linux.flatpak_unused') {
+      const res = await safeExecFile('flatpak', ['uninstall', '--unused', '-y'], { timeoutMs: 120_000 });
+      return {
+        ok: res.ok,
+        freedBytes: 0,
+        message: res.ok ? 'Removed unused Flatpak runtimes' : res.stderr || res.stdout,
+      };
     }
 
     const check = validateSafeDeletionPath(target.path, 'linux');
@@ -568,7 +546,7 @@ export class LinuxAdapter implements PlatformAdapter {
       return { ok: true, freedBytes: 0, message: 'Already clean' };
     }
 
-    const before = getSafeDirectorySizeBytes(check.canonicalPath);
+    const before = getSafeDirectorySizeBytes(check.canonicalPath, 5);
     for (const entry of fs.readdirSync(check.canonicalPath, { withFileTypes: true })) {
       if (entry.isSymbolicLink()) continue;
       fs.rmSync(path.join(check.canonicalPath, entry.name), { recursive: true, force: true });

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { BatteryCharging, CheckCircle2, Cpu, HardDrive, Loader2, Power, ShieldCheck, Zap } from 'lucide-react';
 import type { SystemTelemetry } from '@core/types';
+import { DocHelpButton } from '../components/FeatureGuideModal';
 import { formatBytes } from '../components/SharedComponents';
 
 export const OverviewView: React.FC<{
@@ -116,7 +117,8 @@ export const OverviewView: React.FC<{
             {telemetry.isAdmin ? 'Elevated Session' : 'Standard User (Least Privilege)'}
           </p>
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <DocHelpButton docId="overview-health" />
           <button className="btn btn-primary" onClick={() => onNavigate('tweaks')}>Configure Tweaks</button>
           <button className="btn" onClick={() => onNavigate('uninstaller')}>Bulk Uninstaller</button>
         </div>

@@ -2,9 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { RefreshCw, ShieldAlert, Skull } from 'lucide-react';
 import type { NetworkAuditReport } from '@core/security/networkAudit';
 import type { ProcessInspectionItem } from '@core/security/processInspector';
+import { DocHelpButton } from '../components/FeatureGuideModal';
+import { useOperation } from '../components/OperationModal';
 import { RiskBadge } from '../components/SharedComponents';
 
 export const ProcessSecurityView: React.FC<{ onNotify: (msg: string) => void }> = ({ onNotify }) => {
+  const { runWithModal } = useOperation();
   const [processes, setProcesses] = useState<ProcessInspectionItem[]>([]);
   const [networkReport, setNetworkReport] = useState<NetworkAuditReport | null>(null);
   const [loading, setLoading] = useState(false);
@@ -69,10 +72,17 @@ export const ProcessSecurityView: React.FC<{ onNotify: (msg: string) => void }> 
             Inspects running processes for suspicious staging paths, deleted binaries, masquerading system names, encoded commands, cryptominer signatures, and resource spikes.
           </p>
         </div>
-        <button className="btn btn-primary" disabled={loading} onClick={() => void scan()}>
-          <RefreshCw size={14} className={loading ? 'spin-icon' : ''} />
-          {loading ? 'Scanning...' : 'Scan Processes'}
-        </button>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <DocHelpButton docId="process-network-security" />
+          <button className="btn btn-primary" disabled={loading} onClick={() => void runWithModal({
+            title: 'Scanning Running Processes & Network Ports',
+            explanation: 'Analyzing active processes using local heuristics and auditing listening TCP/UDP network sockets.',
+            safetyNote: 'Zero cloud uploads — all analysis runs locally.',
+          }, scan)}>
+            <RefreshCw size={14} className={loading ? 'spin-icon' : ''} />
+            {loading ? 'Scanning...' : 'Scan Processes'}
+          </button>
+        </div>
       </div>
 
       <div className="grid-4">

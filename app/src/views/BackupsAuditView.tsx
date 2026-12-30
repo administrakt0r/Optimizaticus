@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import type { AuditEntry, SnapshotRecord } from '@core/types';
+import { DocHelpButton } from '../components/FeatureGuideModal';
 import { RiskBadge } from '../components/SharedComponents';
 
 export const BackupsView: React.FC<{
@@ -22,7 +23,10 @@ export const BackupsView: React.FC<{
             SHA-256 verified pre-change snapshots created automatically before tweaks, startup changes, or uninstalls.
           </p>
         </div>
-        <button className="btn" onClick={onRefresh}>Refresh Snapshots</button>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <DocHelpButton docId="backups-audit" />
+          <button className="btn" onClick={onRefresh}>Refresh Snapshots</button>
+        </div>
       </div>
 
       {snapshots.length === 0 ? (
@@ -91,7 +95,8 @@ export const AuditComplianceView: React.FC<{
             Tamper-evident SHA-256 hash-chained activity log and exportable baseline policy JSON.
           </p>
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <DocHelpButton docId="backups-audit" />
           <button className="btn btn-primary" onClick={handleVerify}>Verify Hash Chain</button>
           <button className="btn" onClick={handleExportPolicy}>Export Policy JSON</button>
           <button className="btn" onClick={onRefresh}>Refresh</button>

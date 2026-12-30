@@ -3,12 +3,15 @@ import { Cpu, Download, HeartPulse, RefreshCw } from 'lucide-react';
 import type { HealthCheckReport } from '@core/health/healthCheck';
 import type { DriverItem, DriverScanResult } from '@core/updates/driverUpdater';
 import type { SoftwareUpdateItem, SoftwareUpdateScanResult } from '@core/updates/softwareUpdater';
+import { DocHelpButton } from '../components/FeatureGuideModal';
+import { useOperation } from '../components/OperationModal';
 import { RiskBadge } from '../components/SharedComponents';
 
 export const DriversUpdatesView: React.FC<{
   onNavigate: (tab: string) => void;
   onNotify: (msg: string) => void;
 }> = ({ onNavigate, onNotify }) => {
+  const { runWithModal } = useOperation();
   const [subTab, setSubTab] = useState<'health' | 'software' | 'drivers'>('health');
   const [health, setHealth] = useState<HealthCheckReport | null>(null);
   const [swScan, setSwScan] = useState<SoftwareUpdateScanResult | null>(null);
@@ -18,8 +21,17 @@ export const DriversUpdatesView: React.FC<{
   const runHealth = async () => {
     setBusy(true);
     try {
-      const report = await window.optimizaticus.runFullHealthCheck();
-      setHealth(report);
+      await runWithModal(
+        {
+          title: 'Running Full PC Health Check',
+          explanation: 'Evaluating performance, storage, suspicious processes, outdated software, and driver/firmware status.',
+          safetyNote: '100% read-only diagnostic check.',
+        },
+        async () => {
+          const report = await window.optimizaticus.runFullHealthCheck();
+          setHealth(report);
+        },
+      );
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Health check failed.');
     } finally {
@@ -30,7 +42,15 @@ export const DriversUpdatesView: React.FC<{
   const scanSoftware = async () => {
     setBusy(true);
     try {
-      setSwScan(await window.optimizaticus.scanSoftwareUpdates());
+      await runWithModal(
+        {
+          title: 'Checking Software Updates',
+          explanation: 'Querying configured OS package managers for available application upgrades.',
+        },
+        async () => {
+          setSwScan(await window.optimizaticus.scanSoftwareUpdates());
+        },
+      );
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Software update scan failed.');
     } finally {
@@ -41,7 +61,15 @@ export const DriversUpdatesView: React.FC<{
   const scanDrivers = async () => {
     setBusy(true);
     try {
-      setDrvScan(await window.optimizaticus.scanDrivers());
+      await runWithModal(
+        {
+          title: 'Scanning Drivers & Firmware',
+          explanation: 'Checking hardware devices and firmware metadata for available vendor updates.',
+        },
+        async () => {
+          setDrvScan(await window.optimizaticus.scanDrivers());
+        },
+      );
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Driver scan failed.');
     } finally {
@@ -80,7 +108,8 @@ export const DriversUpdatesView: React.FC<{
             Analyze overall PC health, update installed software, and check hardware drivers & firmware safely.
           </p>
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <DocHelpButton docId="drivers-software-updates" />
           <button className={`btn ${subTab === 'health' ? 'btn-primary' : ''}`} onClick={() => setSubTab('health')}>
             <HeartPulse size={14} /> Full Health Check
           </button>

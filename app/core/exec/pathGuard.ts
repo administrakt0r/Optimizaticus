@@ -44,6 +44,42 @@ const PROTECTED_WIN_EXACT = new Set([
   'c:\\users',
 ]);
 
+const SENSITIVE_USER_SUBDIRS = [
+  '.ssh',
+  '.gnupg',
+  '.aws',
+  '.kube',
+  '.password-store',
+  '.local/share/keyrings',
+  '.config/optimizaticus',
+  '.local/share/optimizaticus',
+];
+
+function isSensitiveUserPath(normalized: string, home: string, platform: NodeJS.Platform): boolean {
+  const sep = platform === 'win32' ? '\\' : '/';
+  const normHome = (platform === 'win32' ? home.toLowerCase() : home).replace(/[\\/]+$/, '');
+  for (const rel of SENSITIVE_USER_SUBDIRS) {
+    const relNorm = platform === 'win32' ? rel.replace(/\//g, '\\').toLowerCase() : rel;
+    const prefix = `${normHome}${sep}${relNorm}`;
+    if (normalized === prefix || normalized.startsWith(`${prefix}${sep}`)) {
+      return true;
+    }
+  }
+  if (platform === 'win32') {
+    const winAppData = `${normHome}\\appdata\\roaming\\optimizaticus`;
+    const winLocalData = `${normHome}\\appdata\\local\\optimizaticus`;
+    if (
+      normalized === winAppData ||
+      normalized.startsWith(`${winAppData}\\`) ||
+      normalized === winLocalData ||
+      normalized.startsWith(`${winLocalData}\\`)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export interface PathValidationResult {
   allowed: boolean;
   canonicalPath?: string;
@@ -90,6 +126,10 @@ export function validateSafeDeletionPath(
       return { allowed: false, reason: 'Protected user profile/AppData root' };
     }
 
+    if (isSensitiveUserPath(normalized, os.homedir(), 'win32')) {
+      return { allowed: false, reason: 'Protected sensitive user credential or app data directory' };
+    }
+
     // Must have at least 3 segments after drive letter (e.g. C:\Users\alice\AppData\Local\Foo)
     const segments = normalized.split('\\').filter(Boolean);
     if (segments.length < 4) {
@@ -117,6 +157,9 @@ export function validateSafeDeletionPath(
     ]);
     if (protectedUserRoots.has(normalized)) {
       return { allowed: false, reason: 'Protected user home or XDG root directory' };
+    }
+    if (isSensitiveUserPath(normalized, home, 'linux')) {
+      return { allowed: false, reason: 'Protected sensitive user credential or app data directory' };
     }
 
     const segments = normalized.split('/').filter(Boolean);
@@ -190,4 +233,95 @@ export function getSafeDirectorySizeBytes(targetPath: string, maxDepth = 6): num
     return 0;
   }
   return total;
+}
+
+const PROTECTED_LARGE_FILE_UNIX_DIRS = [
+  '/usr',
+  '/bin',
+  '/sbin',
+  '/lib',
+  '/lib32',
+  '/lib64',
+  '/boot',
+  '/etc',
+  '/proc',
+  '/sys',
+  '/dev',
+  '/var/lib',
+];
+
+const PROTECTED_LARGE_FILE_WIN_DIRS = [
+  'c:\\windows',
+  'c:\\program files',
+  'c:\\program files (x86)',
+];
+
+const PROTECTED_SWAP_BASENAMES = new Set([
+  'swapfile',
+  'swapfile.img',
+  'pagefile.sys',
+  'hiberfil.sys',
+  'swapfile.sys',
+]);
+
+/**
+ * Checks whether an individual file is protected from large-file purging.
+ * Blocks OS system directories, active swap/hibernation files, sensitive user
+ * credential folders (.ssh, .gnupg, .aws, .kube, keyrings), and Optimizaticus
+ * data while allowing user-owned files (e.g. ~/Downloads/ubuntu.iso).
+ */
+export function isProtectedLargeFilePath(
+  candidatePath: string,
+  platform: NodeJS.Platform = process.platform,
+): { protected: boolean; reason?: string } {
+  if (!candidatePath || typeof candidatePath !== 'string') {
+    return { protected: true, reason: 'Empty or invalid path' };
+  }
+  const trimmed = candidatePath.trim();
+  if (trimmed.includes('\0')) {
+    return { protected: true, reason: 'Null byte detected in path' };
+  }
+  if (trimmed.startsWith('\\\\') || trimmed.startsWith('//')) {
+    return { protected: true, reason: 'UNC/network paths are protected' };
+  }
+  if (trimmed.split(/[\\/]+/).includes('..')) {
+    return { protected: true, reason: 'Parent traversal (..) is forbidden' };
+  }
+
+  const baseCheck = validateSafeDeletionPath(trimmed, platform);
+  if (!baseCheck.allowed) {
+    return { protected: true, reason: baseCheck.reason ?? 'Blocked by pathGuard' };
+  }
+
+  if (platform === 'win32') {
+    const normalized = path.win32.normalize(trimmed).replace(/\\+$/, '').toLowerCase();
+    const base = path.win32.basename(normalized);
+    if (PROTECTED_SWAP_BASENAMES.has(base)) {
+      return { protected: true, reason: 'System swap or hibernation file' };
+    }
+    for (const dir of PROTECTED_LARGE_FILE_WIN_DIRS) {
+      if (normalized === dir || normalized.startsWith(`${dir}\\`)) {
+        return { protected: true, reason: `System directory (${dir})` };
+      }
+    }
+    if (isSensitiveUserPath(normalized, os.homedir(), 'win32')) {
+      return { protected: true, reason: 'Sensitive user credential or app data file' };
+    }
+  } else {
+    const normalized = path.posix.normalize(trimmed).replace(/\/+$/, '') || '/';
+    const base = path.posix.basename(normalized).toLowerCase();
+    if (PROTECTED_SWAP_BASENAMES.has(base) && path.posix.dirname(normalized) === '/') {
+      return { protected: true, reason: 'System swap file' };
+    }
+    for (const dir of PROTECTED_LARGE_FILE_UNIX_DIRS) {
+      if (normalized === dir || normalized.startsWith(`${dir}/`)) {
+        return { protected: true, reason: `System directory (${dir})` };
+      }
+    }
+    if (isSensitiveUserPath(normalized, os.homedir(), 'linux')) {
+      return { protected: true, reason: 'Sensitive user credential or app data file' };
+    }
+  }
+
+  return { protected: false };
 }

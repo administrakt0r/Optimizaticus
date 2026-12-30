@@ -2,11 +2,16 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type {
   AuditEntry,
   CleanupTarget,
+  ContainerCleanupTarget,
+  ContainerScanResult,
   DriftReportItem,
   DryRunChange,
   ExecutionProgressEvent,
+  GitHubUpdateCheckResult,
+  LargeFilesScanResult,
   LeftoverItem,
   PolicyProfile,
+  ProjectArtifactItem,
   ServiceItem,
   SnapshotRecord,
   SoftwareItem,
@@ -14,6 +19,7 @@ import type {
   SystemTelemetry,
   TweakState,
   UpdateCheckResult,
+  UpdateDownloadResult,
 } from '../core/types';
 import type { PresetDefinition } from '../core/catalog/presets';
 import type { SystemRestoreListResult, SystemRestoreProvider } from '../core/backup/systemRestore';
@@ -66,9 +72,24 @@ const api = {
   cancelShutdown: (): Promise<{ ok: boolean; message: string; status: ShutdownStatus }> =>
     ipcRenderer.invoke('power:cancelShutdown'),
 
+  getAppVersion: (): Promise<string> => ipcRenderer.invoke('app:getVersion'),
+  openDocUrl: (url: string): Promise<{ ok: boolean }> => ipcRenderer.invoke('docs:openExternal', url),
+
   scanCleanup: (): Promise<CleanupTarget[]> => ipcRenderer.invoke('cleanup:scan'),
   executeCleanup: (targets: CleanupTarget[]): Promise<Array<{ id: string; ok: boolean; freedBytes: number; message: string }>> =>
     ipcRenderer.invoke('cleanup:execute', targets),
+  scanContainers: (): Promise<ContainerScanResult> => ipcRenderer.invoke('containers:scan'),
+  purgeContainers: (
+    targets: ContainerCleanupTarget[],
+  ): Promise<{ freedBytes: number; results: Array<{ id: string; ok: boolean; freedBytes: number; message: string; output: string }> }> =>
+    ipcRenderer.invoke('containers:purge', targets),
+  scanProjectArtifacts: (rootDir: string, maxDepth = 4): Promise<ProjectArtifactItem[]> =>
+    ipcRenderer.invoke('cleanup:scanProjectArtifacts', { rootDir, maxDepth }),
+  removeProjectArtifacts: (
+    paths: string[],
+    mode: 'trash' | 'permanent',
+  ): Promise<{ removedCount: number; freedBytes: number; failures: Array<{ path: string; reason: string }> }> =>
+    ipcRenderer.invoke('cleanup:removeProjectArtifacts', { paths, mode }),
   runRepair: (op: 'linux_apt_check' | 'linux_fstrim' | 'win_sfc' | 'win_dism'): Promise<{ ok: boolean; output: string }> =>
     ipcRenderer.invoke('repair:run', op),
 
@@ -88,6 +109,14 @@ const api = {
     ipcRenderer.invoke('policy:exportComplianceReport', profile),
 
   checkUpdates: (manifestUrl: string): Promise<UpdateCheckResult> => ipcRenderer.invoke('updates:check', { manifestUrl }),
+  checkGitHubUpdates: (repo?: string, includePrerelease?: boolean): Promise<GitHubUpdateCheckResult> =>
+    ipcRenderer.invoke('updates:checkGitHub', { repo, includePrerelease }),
+  downloadGitHubUpdate: (
+    downloadUrl: string,
+    fileName: string,
+    expectedSha256?: string,
+  ): Promise<UpdateDownloadResult> =>
+    ipcRenderer.invoke('updates:downloadGitHub', { downloadUrl, fileName, expectedSha256 }),
 
   listProcesses: (): Promise<ProcessInspectionItem[]> => ipcRenderer.invoke('processes:list'),
   auditNetwork: (): Promise<NetworkAuditReport> => ipcRenderer.invoke('network:audit'),
@@ -124,6 +153,15 @@ const api = {
   pickFile: (): Promise<string | null> => ipcRenderer.invoke('disk:pickFile'),
   analyzeDisk: (dir: string): Promise<DiskAnalysisResult> => ipcRenderer.invoke('disk:analyze', dir),
   findDuplicates: (dir: string): Promise<DuplicateScanResult> => ipcRenderer.invoke('disk:findDuplicates', dir),
+  findLargestFiles: (rootDir: string, limit = 100, minSizeMb = 25): Promise<LargeFilesScanResult> =>
+    ipcRenderer.invoke('disk:findLargestFiles', { rootDir, limit, minSizeMb }),
+  deleteFilesBatch: (
+    paths: string[],
+    mode: 'trash' | 'permanent',
+  ): Promise<{ removedCount: number; freedBytes: number; failures: Array<{ path: string; reason: string }> }> =>
+    ipcRenderer.invoke('disk:deleteFilesBatch', { paths, mode }),
+  revealInFolder: (targetPath: string): Promise<{ ok: boolean; message: string }> =>
+    ipcRenderer.invoke('disk:revealInFolder', targetPath),
   trashFile: (filePath: string): Promise<{ ok: boolean; message: string }> =>
     ipcRenderer.invoke('disk:trashFile', filePath),
 

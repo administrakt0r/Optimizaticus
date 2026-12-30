@@ -71,8 +71,91 @@ export const CleanupTargetSchema = z
     sizeBytes: z.number().nonnegative(),
     risk: z.enum(['safe', 'caution', 'risky']),
     requiresAdmin: z.boolean(),
+    category: z.enum(['system', 'package_manager', 'dev_cache', 'toolchain', 'shader_gpu', 'logs']).optional(),
+    explanation: z.string().max(800).optional(),
+    commandBacked: z.boolean().optional(),
+    docId: z.string().max(100).optional(),
   })
   .strict();
+
+export const ContainerCleanupTargetSchema = z
+  .object({
+    id: z.string().min(1).max(120),
+    runtime: z.enum(['docker', 'podman', 'nerdctl']),
+    kind: z.enum([
+      'build_cache',
+      'build_cache_all',
+      'dangling_images',
+      'unused_images',
+      'stopped_containers',
+      'unused_volumes',
+      'unused_networks',
+      'storage_info',
+    ]),
+    title: z.string().min(1).max(200),
+    description: z.string().max(600),
+    totalCount: z.number().int().nonnegative(),
+    totalBytes: z.number().nonnegative(),
+    reclaimableBytes: z.number().nonnegative(),
+    risk: z.enum(['safe', 'caution', 'risky']),
+    canPurge: z.boolean(),
+    commandPreview: z.string().max(300),
+  })
+  .strict();
+
+export const ContainerCleanupTargetArraySchema = z.array(ContainerCleanupTargetSchema).min(1).max(50);
+
+export const ScanProjectArtifactsSchema = z
+  .object({
+    rootDir: z.string().min(1).max(2048),
+    maxDepth: z.number().int().min(1).max(6).optional(),
+  })
+  .strict();
+
+export const DeletePathsBatchSchema = z
+  .object({
+    paths: z.array(z.string().min(1).max(2048)).min(1).max(500),
+    mode: z.enum(['trash', 'permanent']),
+  })
+  .strict();
+
+export const ScanLargestFilesSchema = z
+  .object({
+    rootDir: z.string().min(1).max(2048),
+    limit: z.number().int().min(10).max(500).optional(),
+    minSizeMb: z.number().min(0).max(50000).optional(),
+  })
+  .strict();
+
+export const GitHubUpdateCheckSchema = z
+  .object({
+    repo: z
+      .string()
+      .regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/)
+      .optional(),
+    includePrerelease: z.boolean().optional(),
+  })
+  .strict();
+
+export const GitHubUpdateDownloadSchema = z
+  .object({
+    downloadUrl: z.string().url().max(2048),
+    fileName: z.string().min(1).max(255),
+    expectedSha256: z
+      .string()
+      .regex(/^[a-fA-F0-9]{64}$/)
+      .optional(),
+  })
+  .strict();
+
+export const OpenDocUrlSchema = z
+  .string()
+  .url()
+  .max(2048)
+  .refine(
+    (u) => u.startsWith('https://github.com/administrakt0r/Optimizaticus'),
+    'URL must point to Optimizaticus GitHub repository',
+  );
 
 export const SnapshotIdSchema = z.string().regex(/^snap_[a-zA-Z0-9_]+$/).max(80);
 
