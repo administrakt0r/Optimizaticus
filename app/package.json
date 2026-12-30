@@ -8,7 +8,10 @@
     "url": "https://github.com/administrakt0r/Optimizaticus.git"
   },
   "main": "dist-electron/electron/main.js",
-  "author": "Optimizaticus Team",
+  "author": {
+    "name": "Optimizaticus Team",
+    "email": "administrakt0r@users.noreply.github.com"
+  },
   "license": "MIT",
   "scripts": {
     "dev": "vite",
