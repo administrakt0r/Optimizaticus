@@ -106,7 +106,9 @@ export function analyzeSecurityTrend(reports: SecurityPostureReport[]): Security
   );
 
   const persistentRegressions =
-    ordered.length >= 2 ? latest.findings.filter((f) => !firstIds.has(f.id)) : [];
+    ordered.length >= 2
+      ? latest.findings.filter((f) => f.risk !== 'safe' && !firstIds.has(f.id))
+      : [];
 
   let trendRisk: RiskLevel = 'safe';
   if (

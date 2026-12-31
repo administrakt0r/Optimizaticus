@@ -39,19 +39,23 @@ const RISK_SEVERITY: Record<RiskLevel, number> = {
  * configuration drift, new exposures, resolved issues, and risk-tier escalations.
  * Pure, cross-platform, low-resource, and shell:false safe.
  */
+function indexByHighestRisk(findings: SecurityFinding[]): Map<string, SecurityFinding> {
+  const map = new Map<string, SecurityFinding>();
+  for (const finding of findings) {
+    const existing = map.get(finding.id);
+    if (!existing || RISK_SEVERITY[finding.risk] > RISK_SEVERITY[existing.risk]) {
+      map.set(finding.id, finding);
+    }
+  }
+  return map;
+}
+
 export function diffSecurityPosture(
   baseline: SecurityPostureReport,
   current: SecurityPostureReport,
 ): SecurityDriftReport {
-  const baselineMap = new Map<string, SecurityFinding>();
-  for (const finding of baseline.findings) {
-    baselineMap.set(finding.id, finding);
-  }
-
-  const currentMap = new Map<string, SecurityFinding>();
-  for (const finding of current.findings) {
-    currentMap.set(finding.id, finding);
-  }
+  const baselineMap = indexByHighestRisk(baseline.findings);
+  const currentMap = indexByHighestRisk(current.findings);
 
   const newFindings: SecurityFinding[] = [];
   const resolvedFindings: SecurityFinding[] = [];
@@ -59,7 +63,7 @@ export function diffSecurityPosture(
   const escalatedFindings: FindingRiskChange[] = [];
   const improvedFindings: FindingRiskChange[] = [];
 
-  for (const curr of current.findings) {
+  for (const curr of currentMap.values()) {
     const prev = baselineMap.get(curr.id);
     if (!prev) {
       newFindings.push(curr);
@@ -90,7 +94,7 @@ export function diffSecurityPosture(
     }
   }
 
-  for (const prev of baseline.findings) {
+  for (const prev of baselineMap.values()) {
     if (!currentMap.has(prev.id)) {
       resolvedFindings.push(prev);
     }
