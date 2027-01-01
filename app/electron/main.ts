@@ -95,7 +95,7 @@ import {
   checkSignedUpdate,
   downloadGitHubReleaseAsset,
 } from './updater';
-import { updates } from './updateService';
+import { appVersion, updates } from './updateService';
 
 const adapter: PlatformAdapter = process.platform === 'win32' ? new Win32Adapter() : new LinuxAdapter();
 const auditLogger = new AuditLogger();
@@ -402,7 +402,7 @@ function registerIpcHandlers(): void {
     return { ...res, status: activeShutdownTimer };
   });
 
-  registerSecureHandle('app:getVersion', () => app.getVersion());
+  registerSecureHandle('app:getVersion', () => appVersion());
 
   registerSecureHandle('docs:openExternal', async (rawUrl: unknown) => {
     const url = OpenDocUrlSchema.parse(rawUrl);
@@ -598,7 +598,7 @@ function registerIpcHandlers(): void {
     const input = GitHubUpdateCheckSchema.parse(rawInput ?? {});
     emitProgress('update-check', 'running', 'Checking public GitHub Releases for Optimizaticus...', 40);
     const res = await checkGitHubReleaseUpdate(
-      app.getVersion(),
+      appVersion(),
       input.repo,
       input.includePrerelease ?? false,
       adapter.platform,
@@ -816,7 +816,7 @@ function registerIpcHandlers(): void {
 
   registerSecureHandle('updates:check', async (rawInput: unknown) => {
     const input = UpdateCheckInputSchema.parse(rawInput);
-    return checkSignedUpdate(app.getVersion(), input.manifestUrl);
+    return checkSignedUpdate(appVersion(), input.manifestUrl);
   });
 
   // --- Process Security Inspector ---

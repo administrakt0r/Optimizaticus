@@ -10,7 +10,7 @@ const appDir = path.resolve(__dirname, '../..');
 const root = path.dirname(appDir);
 const isSource = !app.isPackaged && fs.existsSync(path.join(root, '.git'));
 
-function appVersion(): string {
+export function appVersion(): string {
   try {
     return (JSON.parse(fs.readFileSync(path.join(appDir, 'package.json'), 'utf8')) as { version: string }).version;
   } catch {
