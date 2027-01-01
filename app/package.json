@@ -81,5 +81,10 @@
       "allowToChangeInstallationDirectory": true,
       "deleteAppDataOnUninstall": true
     }
+  },
+  "overrides": {
+    "tar": "^8.2.4",
+    "minimatch@^10": "^11.0.8",
+    "semver@^7": "^7.8.6"
   }
 }
