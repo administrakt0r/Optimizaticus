@@ -3,6 +3,9 @@ import { BatteryCharging, CheckCircle2, Cpu, HardDrive, Loader2, Power, ShieldCh
 import type { SystemTelemetry } from '@core/types';
 import { DocHelpButton } from '../components/FeatureGuideModal';
 import { formatBytes } from '../components/SharedComponents';
+import { FreeSpaceCard } from '../components/FreeSpaceCard';
+import { MemoryCard } from '../components/MemoryCard';
+import { Loading } from '../components/BusyBar';
 
 export const OverviewView: React.FC<{
   telemetry: SystemTelemetry | null;
@@ -38,7 +41,7 @@ export const OverviewView: React.FC<{
       }
 
       setBoostProgress(80);
-      setBoostStatus('Refreshing system telemetry & reclaiming idle resources...');
+      setBoostStatus('Refreshing system readings...');
       if (onRefreshOverview) {
         await onRefreshOverview();
       }
@@ -101,7 +104,7 @@ export const OverviewView: React.FC<{
   };
 
   if (!telemetry) {
-    return <div className="card">Collecting live system telemetry...</div>;
+    return <Loading label="Reading your system…" />;
   }
 
   const memPct = Math.round((telemetry.memUsedBytes / Math.max(1, telemetry.memTotalBytes)) * 100);
@@ -139,7 +142,7 @@ export const OverviewView: React.FC<{
             <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Speed Up System Now</h2>
             <p className="stat-sub" style={{ margin: '3px 0 0' }}>
               {boostStatus ??
-                'One-click safe boost: applies pending low-risk performance tweaks and refreshes CPU/RAM metrics.'}
+                'Applies the low-risk performance tweaks that are still off. You can undo them under Backups & Rollback.'}
             </p>
             {boostState !== 'idle' && (
               <div className="boost-progress-track">
@@ -161,6 +164,9 @@ export const OverviewView: React.FC<{
           {boostState === 'boosting' ? 'Boosting...' : boostState === 'done' ? 'Boost Again' : 'Speed Up Now'}
         </button>
       </div>
+
+      <FreeSpaceCard onDone={() => onRefreshOverview?.()} />
+      <MemoryCard onNavigate={onNavigate} />
 
       <div className="grid-4">
         <div className="card">

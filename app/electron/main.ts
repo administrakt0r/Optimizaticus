@@ -53,13 +53,13 @@ import type { PlatformAdapter } from '../core/platforms/adapter';
 import { LinuxAdapter } from '../core/platforms/linuxAdapter';
 import { Win32Adapter } from '../core/platforms/win32Adapter';
 import type {
-  CleanupTarget,
   ContainerCleanupTarget,
   LeftoverItem,
   SoftwareItem,
   StartupItem,
 } from '../core/types';
 import { deleteVerifiedLeftovers, scanLeftoversForApp } from '../core/uninstaller/leftoverScanner';
+import { topMemory } from '../core/health/memoryUsage';
 import {
   CleanupTargetSchema,
   ContainerCleanupTargetArraySchema,
@@ -112,18 +112,56 @@ function assertTrustedSender(event: Electron.IpcMainInvokeEvent): void {
   throw new Error(`Blocked untrusted IPC sender frame: ${url}`);
 }
 
+const QUIET_CHANNELS = new Set(['system:telemetry', 'app:getVersion', 'selfUpdate:get']);
+let activeTasks = 0;
+
 function registerSecureHandle<TArgs extends unknown[], TResult>(
   channel: string,
   handler: (...args: TArgs) => Promise<TResult> | TResult,
 ): void {
   ipcMain.handle(channel, async (event, ...args) => {
     assertTrustedSender(event);
-    return handler(...(args as TArgs));
+    // Frequent background reads do not count as work.
+    if (QUIET_CHANNELS.has(channel)) return handler(...(args as TArgs));
+    if (++activeTasks === 1) mainWindow?.webContents.send('optimizaticus:busy', true);
+    try {
+      return await handler(...(args as TArgs));
+    } finally {
+      if (--activeTasks === 0) mainWindow?.webContents.send('optimizaticus:busy', false);
+    }
   });
 }
 
 function emitProgress(taskId: string, stage: 'snapshot' | 'running' | 'completed' | 'failed', message: string, progress: number, line?: string): void {
   mainWindow?.webContents.send('optimizaticus:progress', { taskId, stage, message, progress, line });
+}
+
+/** Splash screen until the main window has painted. It never blocks for more than 15 seconds. */
+function showWhenReady(win: BrowserWindow): void {
+  const splash = new BrowserWindow({
+    width: 420,
+    height: 300,
+    frame: false,
+    resizable: false,
+    center: true,
+    backgroundColor: '#0d1117',
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+  });
+  void splash.loadFile(path.resolve(__dirname, DEV_URL ? '../../public/splash.html' : '../../dist/splash.html'));
+
+  const openedAt = Date.now();
+  let shown = false;
+  const reveal = () => {
+    if (shown) return;
+    shown = true;
+    // Long enough to be seen rather than flash.
+    setTimeout(() => {
+      if (!win.isDestroyed()) win.show();
+      if (!splash.isDestroyed()) splash.close();
+    }, Math.max(0, 900 - (Date.now() - openedAt)));
+  };
+  win.once('ready-to-show', reveal);
+  setTimeout(reveal, 15_000);
 }
 
 function createWindow(): void {
@@ -136,6 +174,7 @@ function createWindow(): void {
     minHeight: 680,
     title: 'Optimizaticus — Enterprise System Optimizer',
     backgroundColor: '#0d1117',
+    show: false,
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     autoHideMenuBar: true,
     webPreferences: {
@@ -147,6 +186,8 @@ function createWindow(): void {
       allowRunningInsecureContent: false,
     },
   });
+
+  showWhenReady(mainWindow);
 
   // Strict CSP header enforcement
   mainWindow.webContents.session.webRequest.onHeadersReceived((details, callback) => {
@@ -418,7 +459,10 @@ function registerIpcHandlers(): void {
   });
 
   registerSecureHandle('cleanup:execute', async (rawTargets: unknown) => {
-    const targets = z.array(CleanupTargetSchema).min(1).max(60).parse(rawTargets) as CleanupTarget[];
+    const requested = z.array(CleanupTargetSchema).min(1).max(60).parse(rawTargets);
+    // Only ids are trusted: paths and commands come from a fresh scan here.
+    const wanted = new Set(requested.map((t) => t.id));
+    const targets = (await adapter.scanCleanupTargets()).filter((t) => wanted.has(t.id));
     const results = [];
     for (let i = 0; i < targets.length; i++) {
       const target = targets[i];
@@ -451,7 +495,9 @@ function registerIpcHandlers(): void {
     return results;
   });
 
-  // --- Container Runtimes (Docker, Podman, nerdctl / BuildKit) ---
+  registerSecureHandle('system:topMemory', () => topMemory());
+
+  // --- Container Runtimes ---
   registerSecureHandle('containers:scan', async () => {
     emitProgress('containers-scan', 'running', 'Inspecting Docker, Podman, and nerdctl/BuildKit storage usage...', 30);
     const scan = await scanContainerRuntimes(adapter.platform);

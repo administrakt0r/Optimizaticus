@@ -84,6 +84,8 @@ Clears OS temporary files, thumbnails, crash reports, package archives, and old 
 - **Windows**: `%TEMP%`, WER crash reports, optional Windows Update download cache (`C:\Windows\SoftwareDistribution\Download`), `sfc /scannow`, and `DISM /RestoreHealth`.
 - **Safety**: Locked in-use files are skipped; every deletion path passes `pathGuard`.
 
+On Linux this also covers the caches of Chrome, Chromium, Brave and Firefox, and the Trash. The Trash is never selected for you because emptying it is permanent.
+
 ---
 
 <a id="dev-build-caches"></a>
@@ -195,13 +197,35 @@ Stores automatic pre-change baseline snapshots for one-click rollback and writes
 ---
 
 <a id="github-updates"></a>
-## GitHub Releases App Updater & Verification
+## Automatic Updates
 
-Anyone running Optimizaticus can check for updates and download verified releases directly from the public GitHub repository:
+Optimizaticus checks for a new version 5 seconds after opening and every 4 hours while open. The status, what is new, and the switches are under **Updates & Settings**.
 
-**`https://github.com/administrakt0r/Optimizaticus/releases`**
+- **Run from source:** fast-forwards `main`, rebuilds, and offers **Restart now**. A failed build restores the previous version. A copy with local changes, its own commits or another origin is left alone.
+- **Installed package:** announces new releases and downloads them with SHA-256 verification. Downloads are limited to official GitHub hosts.
+- **Organizations:** an Ed25519-signed manifest can be used instead.
 
-- **Strict Renderer CSP**: The UI keeps `connect-src 'none'`. All HTTPS calls run inside Electron’s Node main process over TLS 1.2+.
-- **Host Allowlist**: Redirects and downloads are strictly restricted to official GitHub domains (`github.com`, `api.github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`, `github-releases.githubusercontent.com`).
-- **SHA-256 Verification**: Assets are streamed to `<Downloads>/Optimizaticus-Updates/<file>.part`, hashed live, and verified against GitHub’s native SHA-256 digest or attached `SHA256SUMS.txt` before renaming. Hash mismatches delete the `.part` file immediately.
-- **Enterprise Mode**: Organizations can continue using the custom Ed25519 signed manifest updater under the Advanced section.
+Updating from source runs whatever is on `main`, so protect the account that can push to it.
+
+---
+
+<a id="free-up-space"></a>
+## Free Up Disk Space
+
+On **Overview**, press **Scan**, untick anything to keep, then press **Delete**. Only low-risk cache folders that need no administrator rights are offered: for example thumbnails, package manager caches and browser caches. Close browsers first. Deletion is permanent; apps rebuild these files, which can make their next start or build slower.
+
+The Trash is listed under **Storage & Caches** only, and is never selected for you.
+
+---
+
+<a id="memory-usage"></a>
+## What is using your RAM
+
+On **Overview**, press **Show** to see the programs holding the most memory, then close what you do not need from the Process Inspector. Shared memory can be counted more than once, so totals are approximate. The app does not flush the system file cache, because that slows a computer down.
+
+---
+
+<a id="startup-feedback"></a>
+## Startup and loading states
+
+A splash screen shows while the app starts. A bar along the top and placeholders show whenever work is in progress.

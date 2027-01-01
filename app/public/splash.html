@@ -1,0 +1,20 @@
+<!doctype html>
+<meta charset="UTF-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'" />
+<title>Optimizaticus</title>
+<style>
+  body { margin: 0; height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    background: #0d1117; color: #e6edf3; font-family: system-ui, sans-serif; border: 1px solid #30363d; box-sizing: border-box; user-select: none; }
+  .mark { width: 72px; height: 72px; border-radius: 18px; display: grid; place-items: center; font-weight: 800; font-size: 28px;
+    background: linear-gradient(135deg, #2563eb, #22d3ee); animation: pulse 1.6s ease-in-out infinite; }
+  h1 { margin: 0; font-size: 22px; } p { margin: 0; color: #8b949e; font-size: 13px; }
+  .track { width: 220px; height: 4px; border-radius: 4px; background: #21262d; overflow: hidden; }
+  .bar { width: 40%; height: 100%; background: #3b82f6; animation: slide 1.1s ease-in-out infinite; }
+  @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+  @keyframes pulse { 50% { transform: scale(1.06); } }
+  @media (prefers-reduced-motion: reduce) { .mark, .bar { animation: none; } }
+</style>
+<div class="mark">OP</div>
+<h1>Optimizaticus</h1>
+<p>Starting up…</p>
+<div class="track"><div class="bar"></div></div>

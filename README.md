@@ -23,6 +23,10 @@
 - **`pathGuard` Safety Boundaries** — Blocks OS system roots, symlinks, `..` traversal, UNC paths, swap/hibernation files, `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.kube`, keyrings, and Optimizaticus data directories.
 - **SHA-256 Verified Downloads & Audit Chain** — Downloaded release installers are verified against GitHub digests or `SHA256SUMS.txt` before saving, and maintenance actions are logged in a SHA-256 hash-chained audit log.
 
+## Speed and Space
+
+One-click safe tweaks, a reviewed one-click disk clean, and a list of what is using your RAM. Every feature is described in [docs/FEATURES.md](docs/FEATURES.md).
+
 ## Automatic Updates
 
 Copies run from source check `main` at start and every 4 hours, rebuild when there is something new, and offer a restart. A failed build restores the previous version, and local changes are never overwritten. Both behaviours can be switched off under **Updates & Settings**. Installed packages check for new releases instead.

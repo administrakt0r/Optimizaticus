@@ -547,10 +547,17 @@ export class LinuxAdapter implements PlatformAdapter {
     }
 
     const before = getSafeDirectorySizeBytes(check.canonicalPath, 5);
+    let skipped = 0;
     for (const entry of fs.readdirSync(check.canonicalPath, { withFileTypes: true })) {
       if (entry.isSymbolicLink()) continue;
-      fs.rmSync(path.join(check.canonicalPath, entry.name), { recursive: true, force: true });
+      try {
+        fs.rmSync(path.join(check.canonicalPath, entry.name), { recursive: true, force: true });
+      } catch {
+        skipped += 1;
+      }
     }
-    return { ok: true, freedBytes: before, message: `Cleared ${target.title}` };
+    const freedBytes = Math.max(0, before - getSafeDirectorySizeBytes(check.canonicalPath, 5));
+    const message = skipped ? `Cleared ${target.title}, ${skipped} item(s) were in use or not permitted` : `Cleared ${target.title}`;
+    return { ok: skipped === 0, freedBytes, message };
   }
 }

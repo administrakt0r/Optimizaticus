@@ -109,6 +109,15 @@ const api = {
   ): Promise<{ saved: boolean; path?: string; format?: 'json' | 'markdown'; overallStatus: 'compliant' | 'attention_required' | 'critical' }> =>
     ipcRenderer.invoke('policy:exportComplianceReport', profile),
 
+  topMemory: (): Promise<Array<{ name: string; bytes: number; count: number }>> => ipcRenderer.invoke('system:topMemory'),
+  onBusy: (listener: (busy: boolean) => void): (() => void) => {
+    const handler = (_event: unknown, busy: boolean) => listener(busy);
+    ipcRenderer.on('optimizaticus:busy', handler);
+    return () => {
+      ipcRenderer.removeListener('optimizaticus:busy', handler);
+    };
+  },
+
   getUpdateState: (): Promise<UpdateState> => ipcRenderer.invoke('selfUpdate:get'),
   checkForUpdate: (): Promise<UpdateState> => ipcRenderer.invoke('selfUpdate:check'),
   installUpdate: (): Promise<UpdateState> => ipcRenderer.invoke('selfUpdate:install'),

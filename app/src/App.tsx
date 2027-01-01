@@ -40,6 +40,7 @@ import { SystemToolsView } from './views/SystemToolsView';
 import { DocsView } from './views/DocsView';
 import { DocsProvider } from './components/FeatureGuideModal';
 import { OperationProvider } from './components/OperationModal';
+import { BusyBar, Loading } from './components/BusyBar';
 
 type TabId =
   | 'overview'
@@ -79,6 +80,7 @@ export const App: React.FC = () => {
   const [cleanupTargets, setCleanupTargets] = useState<CleanupTarget[]>([]);
   const [snapshots, setSnapshots] = useState<SnapshotRecord[]>([]);
   const [auditEntries, setAuditEntries] = useState<AuditEntry[]>([]);
+  const [loadingTab, setLoadingTab] = useState<string | null>(null);
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -160,12 +162,18 @@ export const App: React.FC = () => {
 
   // On-demand tab data loading (never scans everything on startup)
   useEffect(() => {
-    if (tab === 'uninstaller' && software.length === 0) void loadSoftware();
-    if (tab === 'startup' && startupItems.length === 0) void loadStartupAndServices();
-    if (tab === 'repair' && cleanupTargets.length === 0) void loadCleanup();
-    if (tab === 'backups') void loadSnapshots();
-    if (tab === 'audit') void loadAudit();
-  }, [tab, software.length, startupItems.length, cleanupTargets.length, loadSoftware, loadStartupAndServices, loadCleanup, loadSnapshots, loadAudit]);
+    const track = (id: TabId, load: () => Promise<void>) => {
+      setLoadingTab(id);
+      void load()
+        .catch((err: unknown) => notify(err instanceof Error ? err.message : 'Loading failed.'))
+        .finally(() => setLoadingTab((current) => (current === id ? null : current)));
+    };
+    if (tab === 'uninstaller' && software.length === 0) track(tab, loadSoftware);
+    if (tab === 'startup' && startupItems.length === 0) track(tab, loadStartupAndServices);
+    if (tab === 'repair' && cleanupTargets.length === 0) track(tab, loadCleanup);
+    if (tab === 'backups') track(tab, loadSnapshots);
+    if (tab === 'audit') track(tab, loadAudit);
+  }, [notify, tab, software.length, startupItems.length, cleanupTargets.length, loadSoftware, loadStartupAndServices, loadCleanup, loadSnapshots, loadAudit]);
 
   const navItems: Array<{ id: TabId; label: string; icon: React.ReactNode }> = [
     { id: 'overview', label: 'Overview & Boost', icon: <Activity size={16} /> },
@@ -184,6 +192,7 @@ export const App: React.FC = () => {
 
   return (
     <DocsProvider>
+      <BusyBar />
       <OperationProvider>
         <div className="app-shell">
           <aside className="sidebar">
@@ -256,6 +265,7 @@ export const App: React.FC = () => {
         </header>
 
         <div className="content-scroll">
+          {loadingTab === tab && tab !== 'uninstaller' && <Loading label="Scanning your system…" />}
           {tab === 'overview' && (
             <OverviewView
               telemetry={telemetry}
