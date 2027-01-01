@@ -58,6 +58,23 @@ function computeScore(findings: SecurityFinding[]): number {
   return Math.max(0, 100 - penalty);
 }
 
+const RISK_RANK: Record<RiskLevel, number> = {
+  risky: 0,
+  caution: 1,
+  safe: 2,
+};
+
+function dedupeFindingsByHighestRisk(findings: SecurityFinding[]): SecurityFinding[] {
+  const byId = new Map<string, SecurityFinding>();
+  for (const finding of findings) {
+    const existing = byId.get(finding.id);
+    if (!existing || RISK_RANK[finding.risk] < RISK_RANK[existing.risk]) {
+      byId.set(finding.id, finding);
+    }
+  }
+  return Array.from(byId.values());
+}
+
 /**
  * Evaluates a SecurityPostureReport against expiring finding waivers.
  * Pure, low-resource, cross-platform, and shell:false safe.
@@ -66,6 +83,7 @@ function computeScore(findings: SecurityFinding[]): number {
  * - Expired waivers never suppress findings and are surfaced in `expiredWaivers`.
  * - Waivers for `risky` findings are blocked unless `allowRiskyWaivers` is explicitly true.
  * - Waivers with missing owner/reason or invalid expiration dates are treated as expired/invalid.
+ * - Duplicate finding IDs are deduplicated by keeping the highest-risk entry.
  */
 export function evaluateSecurityWaivers(
   report: SecurityPostureReport,
@@ -96,8 +114,9 @@ export function evaluateSecurityWaivers(
   const activeFindings: SecurityFinding[] = [];
   const waivedFindings: WaivedFinding[] = [];
   const blockedWaivers: BlockedWaiver[] = [];
+  const uniqueFindings = dedupeFindingsByHighestRisk(report.findings);
 
-  for (const finding of report.findings) {
+  for (const finding of uniqueFindings) {
     const waiver = activeWaiverById.get(finding.id);
     if (!waiver) {
       activeFindings.push(finding);
