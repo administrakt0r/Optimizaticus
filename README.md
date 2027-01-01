@@ -23,6 +23,12 @@
 - **`pathGuard` Safety Boundaries** — Blocks OS system roots, symlinks, `..` traversal, UNC paths, swap/hibernation files, `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.kube`, keyrings, and Optimizaticus data directories.
 - **SHA-256 Verified Downloads & Audit Chain** — Downloaded release installers are verified against GitHub digests or `SHA256SUMS.txt` before saving, and maintenance actions are logged in a SHA-256 hash-chained audit log.
 
+## Automatic Updates
+
+Copies run from source check `main` at start and every 4 hours, rebuild when there is something new, and offer a restart. A failed build restores the previous version, and local changes are never overwritten. Both behaviours can be switched off under **Updates & Settings**. Installed packages check for new releases instead.
+
+Updating from source runs whatever is on `main`, so keep the GitHub account protected with two-factor sign-in.
+
 ## Quick Launch & Development
 
 ### Run Prebuilt Launcher
