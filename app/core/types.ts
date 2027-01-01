@@ -354,3 +354,16 @@ export interface ExecutionProgressEvent {
   progress: number;
   line?: string;
 }
+
+export interface UpdateState {
+  mode: 'source' | 'packaged';
+  phase: 'idle' | 'checking' | 'current' | 'available' | 'installing' | 'ready' | 'blocked' | 'error';
+  version: string;
+  revision: string;
+  changes: string[];
+  message: string;
+  lastCheckedAt?: string;
+  autoCheck: boolean;
+  autoInstall: boolean;
+  asset?: GitHubReleaseAssetInfo;
+}

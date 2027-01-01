@@ -148,6 +148,8 @@ export const GitHubUpdateDownloadSchema = z
   })
   .strict();
 
+export const UpdatePreferencesSchema = z.object({ autoCheck: z.boolean(), autoInstall: z.boolean() }).strict();
+
 export const OpenDocUrlSchema = z
   .string()
   .url()

@@ -238,7 +238,7 @@ export const App: React.FC = () => {
             <button
               className="btn"
               onClick={() => setTab('settings')}
-              title="Check for Optimizaticus updates on GitHub"
+              title="Check for Optimizaticus updates"
             >
               <Download size={14} />
               <span>v{appVersion}</span>

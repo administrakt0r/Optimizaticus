@@ -20,6 +20,7 @@ import type {
   TweakState,
   UpdateCheckResult,
   UpdateDownloadResult,
+  UpdateState,
 } from '../core/types';
 import type { PresetDefinition } from '../core/catalog/presets';
 import type { SystemRestoreListResult, SystemRestoreProvider } from '../core/backup/systemRestore';
@@ -107,6 +108,20 @@ const api = {
     profile?: PolicyProfile,
   ): Promise<{ saved: boolean; path?: string; format?: 'json' | 'markdown'; overallStatus: 'compliant' | 'attention_required' | 'critical' }> =>
     ipcRenderer.invoke('policy:exportComplianceReport', profile),
+
+  getUpdateState: (): Promise<UpdateState> => ipcRenderer.invoke('selfUpdate:get'),
+  checkForUpdate: (): Promise<UpdateState> => ipcRenderer.invoke('selfUpdate:check'),
+  installUpdate: (): Promise<UpdateState> => ipcRenderer.invoke('selfUpdate:install'),
+  restartForUpdate: (): Promise<void> => ipcRenderer.invoke('selfUpdate:restart'),
+  setUpdatePreferences: (prefs: { autoCheck: boolean; autoInstall: boolean }): Promise<UpdateState> =>
+    ipcRenderer.invoke('selfUpdate:preferences', prefs),
+  onUpdateState: (listener: (state: UpdateState) => void): (() => void) => {
+    const handler = (_event: unknown, state: UpdateState) => listener(state);
+    ipcRenderer.on('optimizaticus:updateState', handler);
+    return () => {
+      ipcRenderer.removeListener('optimizaticus:updateState', handler);
+    };
+  },
 
   checkUpdates: (manifestUrl: string): Promise<UpdateCheckResult> => ipcRenderer.invoke('updates:check', { manifestUrl }),
   checkGitHubUpdates: (repo?: string, includePrerelease?: boolean): Promise<GitHubUpdateCheckResult> =>

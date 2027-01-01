@@ -43,7 +43,14 @@ if [[ "${1:-}" == "--install-menu" ]]; then
 fi
 
 # Zero-friction bootstrap: install deps and build if missing on a fresh Linux PC
-if [[ ! -x "${APP_DIR}/node_modules/.bin/electron" ]] || [[ ! -f "${APP_DIR}/dist/index.html" ]] || [[ ! -f "${APP_DIR}/dist-electron/electron/main.js" ]]; then
+# Rebuild after a manual pull or an interrupted update.
+STALE=0
+if [[ -f "${APP_DIR}/dist/.built-commit" ]] && command -v git >/dev/null 2>&1; then
+  HEAD_COMMIT="$(git -C "${ROOT_DIR}" rev-parse HEAD 2>/dev/null || true)"
+  [[ -n "${HEAD_COMMIT}" && "${HEAD_COMMIT}" != "$(<"${APP_DIR}/dist/.built-commit")" ]] && STALE=1
+fi
+
+if [[ "${STALE}" == 1 ]] || [[ ! -x "${APP_DIR}/node_modules/.bin/electron" ]] || [[ ! -f "${APP_DIR}/dist/index.html" ]] || [[ ! -f "${APP_DIR}/dist-electron/electron/main.js" ]]; then
   if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
     notify_error "Node.js and npm are required on first launch from source.\nInstall nodejs & npm or use the packaged AppImage/.deb installer."
     exit 1
@@ -52,8 +59,9 @@ if [[ ! -x "${APP_DIR}/node_modules/.bin/electron" ]] || [[ ! -f "${APP_DIR}/dis
   notify_info "First-run setup: installing dependencies and building... (this may take a minute)"
   if ! (
     cd "$APP_DIR"
-    npm install --no-audit --no-fund
+    npm ci --no-audit --no-fund
     npm run build
+    git -C "${ROOT_DIR}" rev-parse HEAD > dist/.built-commit 2>/dev/null || rm -f dist/.built-commit
   ) >>"${LOG_FILE}" 2>&1; then
     notify_error "First-run setup failed.\nSee log: ${LOG_FILE}"
     exit 1

@@ -87,6 +87,7 @@ import {
   StartupItemSchema,
   TweakIdsSchema,
   UpdateCheckInputSchema,
+  UpdatePreferencesSchema,
   WipeFreeSpaceSchema,
 } from './ipcSchemas';
 import {
@@ -94,6 +95,7 @@ import {
   checkSignedUpdate,
   downloadGitHubReleaseAsset,
 } from './updater';
+import { updates } from './updateService';
 
 const adapter: PlatformAdapter = process.platform === 'win32' ? new Win32Adapter() : new LinuxAdapter();
 const auditLogger = new AuditLogger();
@@ -583,6 +585,13 @@ function registerIpcHandlers(): void {
     emitProgress('artifacts-remove', 'completed', `Removed ${removedCount} artifact folder(s).`, 100);
     return { removedCount, freedBytes, failures };
   });
+
+  // --- Self-update ---
+  registerSecureHandle('selfUpdate:get', () => updates.get());
+  registerSecureHandle('selfUpdate:check', () => updates.check());
+  registerSecureHandle('selfUpdate:install', () => updates.install());
+  registerSecureHandle('selfUpdate:restart', () => updates.restart());
+  registerSecureHandle('selfUpdate:preferences', (raw: unknown) => updates.setPreferences(UpdatePreferencesSchema.parse(raw)));
 
   // --- Public GitHub Releases Updater ---
   registerSecureHandle('updates:checkGitHub', async (rawInput: unknown) => {
@@ -1147,7 +1156,17 @@ function registerIpcHandlers(): void {
   });
 }
 
+// A second copy would run a second updater on the same files.
+const isFirstInstance = app.requestSingleInstanceLock();
+if (!isFirstInstance) app.quit();
+app.on('second-instance', () => {
+  if (mainWindow?.isMinimized()) mainWindow.restore();
+  mainWindow?.focus();
+});
+
 app.whenReady().then(() => {
+  if (!isFirstInstance) return;
+  updates.start();
   registerIpcHandlers();
   createWindow();
 
@@ -1169,7 +1188,9 @@ app.whenReady().then(() => {
 // Zero background footprint: always exit completely when all windows close
 app.on('window-all-closed', () => {
   terminateAllChildProcesses();
-  app.quit();
+  const updating = updates.idle();
+  if (updating) void updating.finally(() => app.quit());
+  else app.quit();
 });
 
 app.on('before-quit', () => {
